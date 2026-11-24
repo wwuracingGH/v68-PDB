@@ -53,7 +53,7 @@ static void CAN_busInit(FDCAN_GlobalTypeDef* FDCAN, uint32_t nbrp) {
     while ((FDCAN->CCCR & FDCAN_CCCR_CCE) == 0);
 
     /* TODO: get rid of this */
-    FDCAN->CCCR |= FDCAN_CCCR_DAR;   /* disable automatic retransmission */
+   // FDCAN->CCCR |= FDCAN_CCCR_DAR;   /* disable automatic retransmission */
     FDCAN->CCCR |= FDCAN_CCCR_FDOE;  /* FD frame format enabled */
 
     /* Register fields hold (value - 1) */
@@ -79,6 +79,45 @@ static void CAN_busInit(FDCAN_GlobalTypeDef* FDCAN, uint32_t nbrp) {
     while (FDCAN->CCCR & FDCAN_CCCR_INIT);
 }
 
+/* FDCAN1 on PA11 (RX) / PA12 (TX) and FDCAN2 on PB5 (RX) / PB13 (TX) */
+/*******************************************************************************
+ * CAN_gpioInit()
+ *
+ * Function:
+ *      Routes the FDCAN pins, AF9 on the H5:
+ *          FDCAN1  RX PA11  TX PA12
+ *          FDCAN2  RX PB5   TX PB13
+ *      Push-pull, no pull,
+ *      low speed. AFR is written before MODER. Safe to call again.
+ *******************************************************************************/
+#define CAN_GPIO_AF     9UL
+
+static void CAN_gpioInit(void) {
+    RCC->AHB2ENR |= RCC_AHB2ENR_GPIOAEN | RCC_AHB2ENR_GPIOBEN;
+    (void)RCC->AHB2ENR;                                                 /* let the clock enable land */
+
+    /* FDCAN1: PA11 RX, PA12 TX */
+    GPIOA->AFR[1]   = (GPIOA->AFR[1] & ~(GPIO_AFRH_AFSEL11 | GPIO_AFRH_AFSEL12))
+                    | (CAN_GPIO_AF << GPIO_AFRH_AFSEL11_Pos)
+                    | (CAN_GPIO_AF << GPIO_AFRH_AFSEL12_Pos);
+    GPIOA->OTYPER  &= ~(GPIO_OTYPER_OT11 | GPIO_OTYPER_OT12);           /* push-pull */
+    GPIOA->PUPDR   &= ~(GPIO_PUPDR_PUPD11 | GPIO_PUPDR_PUPD12);         /* no pull */
+    GPIOA->OSPEEDR &= ~(GPIO_OSPEEDR_OSPEED11 | GPIO_OSPEEDR_OSPEED12); /* low speed */
+    GPIOA->MODER    = (GPIOA->MODER & ~(GPIO_MODER_MODE11 | GPIO_MODER_MODE12))
+                    | GPIO_MODER_MODE11_1 | GPIO_MODER_MODE12_1;        /* 10 = AF */
+
+    /* FDCAN2: PB5 RX, PB13 TX */
+    GPIOB->AFR[0]   = (GPIOB->AFR[0] & ~GPIO_AFRL_AFSEL5)
+                    | (CAN_GPIO_AF << GPIO_AFRL_AFSEL5_Pos);
+    GPIOB->AFR[1]   = (GPIOB->AFR[1] & ~GPIO_AFRH_AFSEL13)
+                    | (CAN_GPIO_AF << GPIO_AFRH_AFSEL13_Pos);
+    GPIOB->OTYPER  &= ~(GPIO_OTYPER_OT5 | GPIO_OTYPER_OT13);
+    GPIOB->PUPDR   &= ~(GPIO_PUPDR_PUPD5 | GPIO_PUPDR_PUPD13);
+    GPIOB->OSPEEDR &= ~(GPIO_OSPEEDR_OSPEED5 | GPIO_OSPEEDR_OSPEED13);
+    GPIOB->MODER    = (GPIOB->MODER & ~(GPIO_MODER_MODE5 | GPIO_MODER_MODE13))
+                    | GPIO_MODER_MODE5_1 | GPIO_MODER_MODE13_1;
+}
+
 void CAN_init() {
     /* First call only: create RTOS objects (CAN_reset() re-enters here) */
     if (startup) {
@@ -94,6 +133,7 @@ void CAN_init() {
     RCC->APB1HENR |= RCC_APB1HENR_FDCANEN;
     __DSB(); /* make sure the clock is on before touching FDCAN registers */
 
+    CAN_gpioInit();     /* pins on the bus before the peripherals leave init */
     CAN_busInit(FDCAN1, CAN1_BAUD_PRES);
     CAN_busInit(FDCAN2, CAN2_BAUD_PRES);
 
@@ -208,8 +248,6 @@ static void CAN_receiveMessage(uint32_t id, uint16_t bus,uint16_t len, uint32_t*
     /* 
      * Sends the message to its respective queue, sets xHigher... to true if
      * the taks it interrupted had lower priority and returns if it succeeded or 
-     *
-     * 
      */
     if (xQueueSendFromISR(rx_queue[bus], &msg, xHigherPriorityTaskWoken) != pdTRUE) rx_dropped[bus]++;
 }
@@ -297,24 +335,16 @@ bool CAN_getMessage(uint16_t bus, CAN_Message_t* msg, TickType_t wait) {
 uint32_t CAN_rxDropped(uint16_t bus) {
     return rx_dropped[bus];
 }
+
 /*******************************************************************************
  * void CAN_rxTask(void* params)
  * 
- * params given at initialization (see main.c). Basically two tasks, one for each
- * CAN peripheral (two), CAN1 (can1_rx) is higher prio so if CAN2 is writing or
- * logging and CAN2's Queue has messages CAN1 will empty its messages first.
- * Loops stops when CAN_getMessage()'s xQueueReceive(rx_queue[bus], msg, wait)
- * notices queue is empty and sleeps letting other tasks run.
- * unblocks when additional messages come into the queue. When a message arrives
- * in the FIFO an interrupt fires and takes over the CPU (interrupted tasks TCB
- * gets sent to the stack). ISR functions requests xQueueSendFromISR() to write
- * the message to the queue, at the same time it compares the blocked task's
- * priority to the interrupted, regardless it places the blocked task CAN_rxTask
- * onto the READY list according to its priority. xQueueSendFromISR() changes
- * xHigherPriorityTaskWoken if the blocked task (CAN_rxTask) has higher priority
- * than the interrupted task. portYIELD_FROM_ISR(xHigherPriorityTaskWoken) will
- * activate the task switch/preemption if true. At that point instead of returning
- * to the lower priority task it just runs CAN_rxTask instead.
+ * One task per bus, params = CAN_Bus_t (see main.c). can1_rx is higher priority,
+ * so CAN1's queue empties first when both have messages.
+ * Sleeps in CAN_getMessage() while its queue is empty. The FDCAN RX ISR pushes
+ * each frame with xQueueSendFromISR(), which readies this task and sets
+ * xHigherPriorityTaskWoken if it outranks the interrupted task. portYIELD_FROM_ISR()
+ * then switches straight to this task instead of returning to that one.
  *******************************************************************************/
 void CAN_rxTask(void* params) {
     CAN_Bus_t bus = (CAN_Bus_t)(uint32_t)params;
@@ -325,3 +355,4 @@ void CAN_rxTask(void* params) {
             Shared_processCAN(&msg);
     }
 }
+

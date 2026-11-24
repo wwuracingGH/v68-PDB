@@ -302,9 +302,10 @@ void adc2_awd_disarm(void) {
 }
 
 void ADC2_IRQHandler(void) {
-    if (PDB_state.lv_charge) {
+    if (PDB_state.op_state == PDB_STATE_CHARGING) {
         //turn off channel with Charge
-        PDB_state.lv_charge = 0;
+        PDB_state.op_state = PDB_STATE_IDLE;
+        //TODO where do you go from here?
         return;
     }
     BaseType_t woken = pdFALSE;

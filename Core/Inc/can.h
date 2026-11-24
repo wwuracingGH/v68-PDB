@@ -4,7 +4,7 @@
  * Author:  WWU FSAE 
  *          Jackson Newman
  * 
- * Last Uptdated: 11/6/26
+ * Last Uptdated: 11/24/26
  *
  * Version: 0.1 v68
  **********************************************************************************/
@@ -18,11 +18,6 @@
 
 #define CAN1_BAUD 250000UL
 #define CAN2_BAUD 1000000UL
-
-#define PDB_CANID_PARAM_REVEAL      0x305
-#define PDB_CANID_PARAM_CHANGE      0x306
-#define PDB_CANID_PARAM_REQUEST     0x307
-
 
 /* FDCAN kernel clock = 16 MHz HSE (config.c). Nominal bit = 16 time quanta at both rates:
  * sync 1 + TSEG1 13 + TSEG2 2 -> sample point 87.5% (CiA recommendation), resync jump 2 tq */
@@ -40,13 +35,11 @@ _Static_assert(CAN_KER_CLK_HZ % (CAN_TQ_PER_BIT * CAN1_BAUD) == 0, "CAN1_BAUD do
 _Static_assert(CAN_KER_CLK_HZ % (CAN_TQ_PER_BIT * CAN2_BAUD) == 0, "CAN2_BAUD does not divide evenly from the kernel clock");
 
 /* FreeRTOS */
-// Sys PRIO is 4 ?
 #define CAN1_IRQ_PRIORITY 5 /*CAN1 contains CTRL*/
 #define CAN2_IRQ_PRIORITY 6
 #define CAN_RX_QUEUE_LEN 64
 #define CAN_TX_LOCK_WAIT pdMS_TO_TICKS(5)
-//#define CAN_NUM_BUSES 2
-//extern SemaphoreHandle_t can_mutex;
+
 
 
 typedef struct {

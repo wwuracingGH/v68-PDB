@@ -11,6 +11,8 @@
 #ifndef SHUTDOWN_LOG_H
 #define SHUTDOWN_LOG_H
 #include <stdint.h>
+#include <stdbool.h>
+#include "FreeRTOS.h"
 
 typedef enum{
     CP_ESTOP,
@@ -22,11 +24,21 @@ typedef enum{
     SHUTDOWN_NUM
 } shutdown_t;
 
-void    logging_gpio_init(void);
-uint8_t shutdown_read(shutdown_t sig);
+/* One shutdown tap change, queued by the EXTI ISR for the logging task */
+typedef struct {
+    TickType_t tick;            /* tick count when it changed (1 ms) */
+    uint8_t    sig;             /* shutdown_t*/
+    uint8_t    active;          /* 1 = new shutdown, 0 = cleared */
+} shutdown_event_t;
 
-/* Called from interrupt context on every edge of a signal, with its new level.
- * Weak no-op by default: define your own to log it (keep it short, use FromISR calls). */
-void    shutdown_changed(shutdown_t sig, uint8_t level);
+void     logging_gpio_init(void);
+uint8_t  shutdown_read(shutdown_t sig);
+
+/* EXTI ISR, every edge: queues a shutdown_event_t, nothing else */
+void     shutdown_changed(shutdown_t sig, uint8_t active);
+
+/* Task side: next queued edge, waits up to `wait` ticks. false = nothing came */
+bool     shutdown_get_event(shutdown_event_t *e, TickType_t wait);
+uint32_t shutdown_dropped(void);    /* edges lost to a full queue */
 
 #endif

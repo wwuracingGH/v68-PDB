@@ -1,18 +1,16 @@
 /**********************************************************************************
- * Project: Viking V68 PDB
- * 
- * main.c
+ * channel_control.c
  *
  * Author:  WWU FSAE 
  *          Jackson Newman
  * 
- * Last Uptdated: 11/6/26
+ * Last Uptdated: 11/23/26
  * 
  * Version: 0.1 v68
  * 
- * TODO:
- *      Add startup
  * Function:
+ *      Configures each channels current limits and its controlability.
+ *      Includes functions to change current limits and toggle a channels state.
  **********************************************************************************/
 #include <stdint.h>
 #include "stm32h5xx.h"
@@ -42,6 +40,7 @@
 #define R_DAC_OHM       120000.0f
 #define R_SET_OHM       51.0
 
+/* Channel param helper */
 static const ch_pin_t ctrl_pins[PDB_NUM_CTRL] = {
     [PDB_CH1_CTRL]    = { GPIOB,  12}, 
     [PDB_CH2_CTRL]    = { GPIOA,  7 },
@@ -59,6 +58,8 @@ static const ch_pin_t ctrl_pins[PDB_NUM_CTRL] = {
  * All channels power up at 10k to AGND and stay there until their PDN bit is cleared.
  * Wait 5 ms after VDD before talking to it. No EEPROM, codes are 0 after every reset */
 /* Command bytes (register addresses) */
+
+/****************************** DAC Commands ************************************************/
 #define DAC_CMD_DEVICE_CONFIG   0x01U   /* power down bits, resets to 0x00FF (all channels off) */
 #define DAC_CMD_STATUS_TRIGGER  0x02U   /* device ID (read) + soft reset (write), resets to 0x0300 */
 #define DAC_CMD_BRDCAST         0x03U   /* write one code to every channel */
@@ -111,6 +112,8 @@ static const uint8_t dac_ch_reg[PDB_NUM_DAC] = {
     [PDB_DAC_5AVOUT] = DAC_CMD_DACB_5VOUT,
 };
 
+/* END DAC Commands */
+
 #define I2C_TIMEOUT_MS  10U
 #define DAC_PWRUP_MS    5U      /* DAC53608: wait 5 ms after VDD before I2C */
 
@@ -118,6 +121,8 @@ I2C_HandleTypeDef hi2c1;
 
 static HAL_StatusTypeDef dac_write(uint8_t reg, uint16_t val);
 static HAL_StatusTypeDef dac_read(uint8_t reg, uint16_t *val);
+
+/********************************** Functions *************************************/
 
 /**********************************************************************************
  * ch_gpio_init
@@ -403,7 +408,7 @@ void lamp_check_on() {
 }
 
 /**********************************************************************************
- * PDB_CHANNEL_CTRL_REQ
+ * lamp_check_off
  *
  * Function:
  *      Called from lamp_check_off_cb, turns lampcheck off

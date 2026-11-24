@@ -15,17 +15,26 @@
 #include "shutdown_log.h"
 #include "main.h"
 #include "sys_params.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include "queue.h"
 
 #ifndef SHUTDOWN_IRQ_PRIO
 #define SHUTDOWN_IRQ_PRIO   6U
 #endif
 
+#define SHUTDOWN_QUEUE_LEN  32U
+
+static QueueHandle_t     shutdown_queue;
+static volatile uint32_t shutdown_drops;
+
+/* GPIO params struct */
 typedef struct {
     GPIO_TypeDef *port;
     uint16_t      pin;          /* GPIO_PIN_x mask */
 } shutdown_pin_t;
 
-/* Pins come from main.h (CubeMX labels) */
+/* Array of GPIO pins to its respective shutdown type */
 static const shutdown_pin_t shutdown_pins[SHUTDOWN_NUM] = {
     [CP_ESTOP]   = { CP_ESTOP_VT_GPIO_Port, CP_ESTOP_VT_Pin },  /* PC6,  EXTI6  */
     [BSPD]       = { BSPD_VT_GPIO_Port,     BSPD_VT_Pin     },  /* PC7,  EXTI7  */
@@ -34,8 +43,15 @@ static const shutdown_pin_t shutdown_pins[SHUTDOWN_NUM] = {
     [LVBB]       = { LVBB_VT_GPIO_Port,     LVBB_VT_Pin     },  /* PC11, EXTI11 */
     [L_ESTOP]    = { L_ESTOP_VT_GPIO_Port,  L_ESTOP_VT_Pin  },  /* PB14, EXTI14 */
 };
+/* Interrupt handlers */
+void EXTI2_IRQHandler(void)  { HAL_GPIO_EXTI_IRQHandler(BOTS_VT_Pin);     }
+void EXTI6_IRQHandler(void)  { HAL_GPIO_EXTI_IRQHandler(CP_ESTOP_VT_Pin); }
+void EXTI7_IRQHandler(void)  { HAL_GPIO_EXTI_IRQHandler(BSPD_VT_Pin);     }
+void EXTI8_IRQHandler(void)  { HAL_GPIO_EXTI_IRQHandler(R_ESTOP_VT_Pin);  }
+void EXTI11_IRQHandler(void) { HAL_GPIO_EXTI_IRQHandler(LVBB_VT_Pin);     }
+void EXTI14_IRQHandler(void) { HAL_GPIO_EXTI_IRQHandler(L_ESTOP_VT_Pin);  }
 
-/* EXTI0_IRQn..EXTI15_IRQn are consecutive, so line n's IRQ is EXTI0_IRQn + n */
+/* Converts a GPIO pin to its respective EXTI #*/
 static IRQn_Type exti_irq(uint16_t pin) {
     return (IRQn_Type)(EXTI0_IRQn + __builtin_ctz(pin));
 }
@@ -45,18 +61,28 @@ static IRQn_Type exti_irq(uint16_t pin) {
  *
  * Function:
  *      Sets every shutdown signal as an input with an interrupt on both edges.
- *      Edges only: read the starting levels with shutdown_read() after this.
+ *      Rising = shutdown triggered, falling = cleared. Edges only: a tap already
+ *      high at boot is not queued, check it with shutdown_read().
+ *      Creates the event queue first so it exists before any edge can fire.
  **********************************************************************************/
 void logging_gpio_init(void) {
+    /* Make the Queue for holding shutdown logs */
+    shutdown_queue = xQueueCreate(SHUTDOWN_QUEUE_LEN, sizeof(shutdown_event_t));
+    if (shutdown_queue == NULL) {
+        Error_Handler();
+    }
+
     __HAL_RCC_GPIOB_CLK_ENABLE();
     __HAL_RCC_GPIOC_CLK_ENABLE();
-    __HAL_RCC_GPIOD_CLK_ENABLE();                       /* BOTS on PD2 */
+    __HAL_RCC_GPIOD_CLK_ENABLE();   /* BOTS on PD2 */
 
-    /* Every signal is on its own EXTI line (2, 6, 7, 8, 11, 14), both edges */
+    /* EXTI line (2, 6, 7, 8, 11, 14) */
     GPIO_InitTypeDef gpio = {
         .Mode = GPIO_MODE_IT_RISING_FALLING,
         .Pull = GPIO_NOPULL,
     };
+
+    /* Set NVIC EXTI params for each shutdown tap */
     for (uint32_t s = 0; s < SHUTDOWN_NUM; s++) {
         gpio.Pin = shutdown_pins[s].pin;
         HAL_GPIO_Init(shutdown_pins[s].port, &gpio);
@@ -71,40 +97,80 @@ void logging_gpio_init(void) {
  *
  * Function:
  *      Current level of a signal: 1 = high, 0 = low (or out of range).
+ *      Basic function.
  **********************************************************************************/
 uint8_t shutdown_read(shutdown_t sig) {
     if ((uint32_t)sig >= SHUTDOWN_NUM) {
         return 0;
     }
+
+    /* Get the signals input state (shutdown) */
     return (shutdown_pins[sig].port->IDR & shutdown_pins[sig].pin) ? 1U : 0U;
 }
 
-shutdown_changed(shutdown_t sig, uint8_t level) {
-    
+/**********************************************************************************
+ * shutdown_changed
+ *
+ * Function:
+ *      Runs in the EXTI ISR on every edge. Queues what shutdown, when in ticks,
+ *      and whether it was new or cleared state. A full
+ *      queue drops it and counts it (shutdown_dropped()). SHUTDOWN_IRQ_PRIO must stay
+ *      at or below configMAX_SYSCALL_INTERRUPT_PRIORITY (numerically >= 5) for the
+ *      FromISR calls.
+ **********************************************************************************/
+void shutdown_changed(shutdown_t sig, uint8_t active) {
+    BaseType_t       woken = pdFALSE;
+    shutdown_event_t e = {
+        .tick   = xTaskGetTickCountFromISR(), /* Important to use the ISR version */
+        .sig    = (uint8_t)sig,
+        .active = active,
+    };
+
+    /* If the Queue overflows log the number of drops */
+    if (xQueueSendFromISR(shutdown_queue, &e, &woken) != pdTRUE) {
+        shutdown_drops++;
+    }
+    portYIELD_FROM_ISR(woken);
 }
 
 /**********************************************************************************
- * Interrupt handlers
+ * shutdown_get_event
  *
- *      Handler names are tied to EXTI line = pin number. If a pin moves in main.h,
- *      rename its handler to match.
+ * Function:
+ *      Task side. Pulls the oldest queued edge, waiting up to `wait` ticks.
+ *
+ * Returns:
+ *      true = *e filled, false = timed out
  **********************************************************************************/
-void EXTI2_IRQHandler(void)  { HAL_GPIO_EXTI_IRQHandler(BOTS_VT_Pin);     }
-void EXTI6_IRQHandler(void)  { HAL_GPIO_EXTI_IRQHandler(CP_ESTOP_VT_Pin); }
-void EXTI7_IRQHandler(void)  { HAL_GPIO_EXTI_IRQHandler(BSPD_VT_Pin);     }
-void EXTI8_IRQHandler(void)  { HAL_GPIO_EXTI_IRQHandler(R_ESTOP_VT_Pin);  }
-void EXTI11_IRQHandler(void) { HAL_GPIO_EXTI_IRQHandler(LVBB_VT_Pin);     }
-void EXTI14_IRQHandler(void) { HAL_GPIO_EXTI_IRQHandler(L_ESTOP_VT_Pin);  }
+bool shutdown_get_event(shutdown_event_t *e, TickType_t wait) {
+    return xQueueReceive(shutdown_queue, e, wait) == pdTRUE;
+}
 
-/* EXTI lines are unique here, so the pin mask alone identifies the signal */
-static void exti_edge(uint16_t pin) {
+/**********************************************************************************
+ * shutdown_dropped
+ *
+ * Function:
+ *      Return the amount of dropped shutdown logs.
+ **********************************************************************************/
+uint32_t shutdown_dropped(void) {
+    return shutdown_drops;
+}
+
+/**********************************************************************************
+ * exti_edge
+ *
+ * Function:
+ *      Find out which tap triggered and its characteristics.
+ **********************************************************************************/
+static void exti_edge(uint16_t pin, uint8_t active) {
     for (uint32_t s = 0; s < SHUTDOWN_NUM; s++) {
         if (shutdown_pins[s].pin == pin) {
-            shutdown_changed((shutdown_t)s, shutdown_read((shutdown_t)s));
+            shutdown_changed((shutdown_t)s, active);
+            /* TODO if a certain shutdown occurs shutdown PDB channels? */
             return;
         }
     }
 }
 
-void HAL_GPIO_EXTI_Rising_Callback(uint16_t GPIO_Pin)  { exti_edge(GPIO_Pin); }
-void HAL_GPIO_EXTI_Falling_Callback(uint16_t GPIO_Pin) { exti_edge(GPIO_Pin); }
+void HAL_GPIO_EXTI_Rising_Callback(uint16_t GPIO_Pin)  { exti_edge(GPIO_Pin, 1U); }  /* shutdown */
+void HAL_GPIO_EXTI_Falling_Callback(uint16_t GPIO_Pin) { exti_edge(GPIO_Pin, 0U); }  /* cleared  */

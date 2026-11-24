@@ -12,7 +12,8 @@
 #define VCU_CANSTRUCT MC_CANSTRUCT
 #define DASH_CANSTRUCT MC_CANSTRUCT
 #define BMS_CANSTRUCT MC_CANSTRUCT
-#define DL_CANSTRUCT MC_CANSTRUCT 
+#define DL_CANSTRUCT MC_CANSTRUCT
+#define PDB_CANSTRUCT MC_CANSTRUCT
 
 typedef int16_t     MC_Temperature;
 typedef int16_t     MC_LowVoltage;
@@ -48,6 +49,10 @@ typedef uint8_t     MC_Byte;
 #define VCU_CANID_PARAM_REVEAL             0x105
 #define VCU_CANID_PARAM_CHANGE             0x106
 #define VCU_CANID_PARAM_REQUEST            0x107
+
+#define PDB_CANID_PARAM_REVEAL             0x305
+#define PDB_CANID_PARAM_CHANGE             0x306
+#define PDB_CANID_PARAM_REQUEST            0x307
 
 #define MC_CANID_TEMPERATURE1              0x0A0
 #define MC_CANID_TEMPERATURE2              0x0A1
@@ -471,6 +476,23 @@ VCU_CANSTRUCT {
 VCU_CANSTRUCT {
 	uint16_t id;
 } VCU_ParamReq;
+
+/******************************** PDB **************************************************/
+PDB_CANSTRUCT {             /* 0x306 PDB_Param_Change, 6 bytes */
+    uint32_t setValue;
+    uint16_t id    : 15;
+    uint16_t write : 1;     /* 1 = also save to flash */
+} PDB_ParamSet;
+
+PDB_CANSTRUCT {             /* 0x307 PDB_Param_Request, 2 bytes */
+    uint16_t id;
+} PDB_ParamReq;
+
+PDB_CANSTRUCT {             /* 0x305 PDB_Param_Reveal, 6 bytes */
+    uint32_t setValue;
+    uint16_t id;
+} PDB_ParamReveal;
+/* END PDB */
 
 /* 4 bytes if normal, 8 bytes if lapped */
 DL_CANSTRUCT {
