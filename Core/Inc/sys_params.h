@@ -63,16 +63,16 @@ typedef enum {
 
 } PDB_DAC_t;
 
-#define DAC_NUM_CH      8U
+#define DAC_NUM_CH          8U
 #define DAC_VREF_MV         3300UL
 #define DAC_FULL_SCALE      1024
-#define DAC_VREF_V      3.3f
-#define ILIM_VREF_V     1.22f
-#define CS_GAIN         9.83f
-#define R_SENSE_OHM     0.005f
-#define R_ILIM_OHM      68000.0f
-#define R_DAC_OHM       120000.0f
-#define R_SET_OHM       51.0
+#define DAC_VREF_V          3.3f
+#define ILIM_VREF_V         1.22f
+#define CS_GAIN             9.83f
+#define R_SENSE_OHM         0.005f
+#define R_ILIM_OHM          68000.0f
+#define R_DAC_OHM           120000.0f
+#define R_SET_OHM           51.0
 #define CUR_MA_TO_DAC_COUNTS(mA) ((DAC_FULL_SCALE / DAC_VREF_V)         \
                                 * (ILIM_VREF_V + R_DAC_OHM              \
                                 * (ILIM_VREF_V / R_ILIM_OHM             \
@@ -88,8 +88,7 @@ extern TaskHandle_t lv_charge_task_handle;
 #define LAMP_CHECK_DURATION_MS 3000U
 
 /**************************** Function PRIO *********************************************/
-#define SHUTDOWN_IRQ_PRIO   6U     /* Shutdown log priority */
-#define LV_CHARGE_PRIO      6U
+/* Located in each .c for modularity */
 
 /**************************** Task PRIO *************************************************/
 /*tskIDLE_PRIORITY*/
@@ -97,19 +96,16 @@ extern TaskHandle_t lv_charge_task_handle;
 #define CAN2_RX_TASK_PRIORITY       2
 #define LV_CHARGE_TASK_PRIO         3
 #define SHUTDOWN_LOG_TASK_PRIO      4
-#define CURRENT_LOG_TASK_PRIO   6
-#define PDB_CTRL_TASK_PRIO       8
+#define CURRENT_LOG_TASK_PRIO       6
+#define PDB_CTRL_TASK_PRIO          8
 
-
+/* Words, not bytes! */
 #define SLOW_TASK_PRIORITY          1
-
 #define CAN_RX_TASK_STACK           512U
 #define SLOW_TASK_STACK             512U
-#define LV_CHARGE_TASK_STACK        256U        /* words, not bytes */
+#define LV_CHARGE_TASK_STACK        256U
 #define SHUTDOWN_LOG_TASK_STACK     512U
-#define CURRENT_LOG_TASK_STACK  512U
-#define PDB_CTRL_TASK_STACK      512U
-
-
+#define CURRENT_LOG_TASK_STACK      512U
+#define PDB_CTRL_TASK_STACK         512U
 
 #endif

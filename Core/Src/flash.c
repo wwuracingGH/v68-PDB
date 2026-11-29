@@ -27,6 +27,11 @@
 #define SETTINGS_ADDR    0x0807E000u   /* bank 2, sector 31 */
 #define SETTINGS_SECTOR  31u           /* sector number inside bank 2 */
 
+/* Fan PWM frequency default (Hz), matches pwm.c FAN_PWM_FREQ. Move to flash_defaults.h */
+#ifndef DEFAULT_FAN_PWM_FREQ
+#define DEFAULT_FAN_PWM_FREQ    1000U
+#endif
+
 PDB_SETTINGS_t pdb_settings;           /* packed, matches flash. The copy that gets edited */
 PDB_RUNTIME_t  pdb_rt;                 /* unpacked from pdb_settings, read only */
 
@@ -53,7 +58,8 @@ static const PDB_SETTINGS_t default_settings = {
     .magic             = SETTINGS_MAGIC,
     .version           = SETTINGS_VERSION,
     .LV_CHARGE_THRESHS = LV_THRESHS(DEFAULT_LV_THRESH_HIGH, DEFAULT_LV_THRESH_LOW),
-    .PWM_CONFIG        = PWM_CFG(DEFAULT_PUMP_PWM, DEFAULT_FAN_PWM),
+    .PWM_DUTY_CONFIG   = PWM_DUTY_CFG(DEFAULT_PUMP_PWM, DEFAULT_FAN_PWM),
+    .PWM_FAN_FREQ      = DEFAULT_FAN_PWM_FREQ,
     .RAIL_LIMITS       = RAIL_LIMITS(DEFAULT_5V_LIMIT, DEFAULT_12V_LIMIT),
     .channel_config.ch = {
         [PDB_CH1_CTRL]    = DEFAULT_CH1_CONFIG,
@@ -132,8 +138,9 @@ void settings_decode(void) {
     }
     pdb_rt.lv_thresh_high = (uint16_t)((pdb_settings.LV_CHARGE_THRESHS & LV_THRESH_HIGH_Msk) >> LV_THRESH_HIGH_Pos);
     pdb_rt.lv_thresh_low  = (uint16_t)((pdb_settings.LV_CHARGE_THRESHS & LV_THRESH_LOW_Msk)  >> LV_THRESH_LOW_Pos);
-    pdb_rt.pump_pwm       = (uint16_t)((pdb_settings.PWM_CONFIG & PWM_PUMP_Msk) >> PWM_PUMP_Pos);
-    pdb_rt.fan_pwm        = (uint16_t)((pdb_settings.PWM_CONFIG & PWM_FAN_Msk)  >> PWM_FAN_Pos);
+    pdb_rt.pump_pwm_duty  = (uint16_t)((pdb_settings.PWM_DUTY_CONFIG & PWM_PUMP_DUTY_Msk) >> PWM_PUMP_DUTY_Pos);
+    pdb_rt.fan_pwm_duty   = (uint16_t)((pdb_settings.PWM_DUTY_CONFIG & PWM_FAN_DUTY_Msk)  >> PWM_FAN_DUTY_Pos);
+    pdb_rt.fan_pwm_freq   = pdb_settings.PWM_FAN_FREQ;
 }
 
 /**********************************************************************************
@@ -196,6 +203,68 @@ int settings_save(void) {
 // }
 
 
-// int settings_get(uint16_t id, uint32_t *value) {
+/* Pull a named field out of a packed word: GET_FIELD(word, LV_THRESH_HIGH) uses
+ * LV_THRESH_HIGH_Msk / LV_THRESH_HIGH_Pos */
+#define GET_FIELD(word, name)   (((word) & name##_Msk) >> name##_Pos)
 
-// }
+/**********************************************************************************
+ * settings_get
+ *
+ * Function:
+ *      Looks up one parameter by CAN param ID (FLASH_PARAMID_*, see flash.h) and
+ *      returns its value from pdb_settings, the copy settings_save() writes.
+ *      Every param lives inside one aligned 32-bit word that is read once, so no
+ *      lock is needed even if settings_set runs from the other CAN task.
+ *
+ * Returns:
+ *      0 = *value filled, -1 = unknown ID, a limit on a channel with no DAC
+ *      (CH7, CH8, charge) or the charge lamp check. *value is untouched on -1.
+ **********************************************************************************/
+int settings_get(uint16_t id, uint32_t *value) {
+    const PDB_SETTINGS_t *s = &pdb_settings;
+
+    if (id > 0xFFU) {
+        return -1;                          /* IDs are 8 bits, keep 0x1xx from aliasing */
+    }
+
+    /* Single params first: their high nibble isn't a channel field */
+    switch (id) {
+    case FLASH_PARAMID_LV_THRESH_HIGH: *value = GET_FIELD(s->LV_CHARGE_THRESHS, LV_THRESH_HIGH); return 0;
+    case FLASH_PARAMID_LV_THRESH_LOW:  *value = GET_FIELD(s->LV_CHARGE_THRESHS, LV_THRESH_LOW);  return 0;
+    case FLASH_PARAMID_FAN_PWM:        *value = GET_FIELD(s->PWM_DUTY_CONFIG, PWM_FAN_DUTY);     return 0;
+    case FLASH_PARAMID_PUMP_PWM:       *value = GET_FIELD(s->PWM_DUTY_CONFIG, PWM_PUMP_DUTY);    return 0;
+    case FLASH_PARAMID_FAN_FREQ_PWM:   *value = s->PWM_FAN_FREQ;                                 return 0;
+    case FLASH_PARAMID_ADC_SAMPLE_US:  *value = s->adc.sample_us;                                return 0;
+    case FLASH_PARAMID_ADC_OVERSAMPLE: *value = s->adc.oversample_ratio;                         return 0;
+    case FLASH_PARAMID_ADC_PRESCALER:  *value = s->adc.prescaler;                                return 0;
+    case FLASH_PARAMID_12V_LIMIT:      *value = GET_FIELD(s->RAIL_LIMITS, RAIL_12V);             return 0;
+    case FLASH_PARAMID_5V_LIMIT:       *value = GET_FIELD(s->RAIL_LIMITS, RAIL_5V);              return 0;
+    default: break;
+    }
+
+    /* Channel params: high nibble = field, low nibble = PDB_CTRL_t */
+    uint32_t ch = FLASH_PARAMID_CH_INDEX(id);
+    if (ch >= PDB_NUM_CTRL) {
+        return -1;
+    }
+    uint32_t c = s->channel_config.ch[ch];
+
+    switch (FLASH_PARAMID_CH_FIELD(id)) {
+    case FLASH_PARAMID_LIMIT_BASE:
+        if (ch > PDB_CH6_CTRL) {
+            return -1;                      /* CH7, CH8, charge have no DAC */
+        }
+        *value = GET_FIELD(c, CH_CFG_LIMIT);
+        return 0;
+    case FLASH_PARAMID_DELAY_BASE:  *value = GET_FIELD(c, CH_CFG_DELAY);        return 0;
+    case FLASH_PARAMID_CTRL_BASE:   *value = (c & CH_CFG_CTRL)   ? 1U : 0U;    return 0;
+    case FLASH_PARAMID_LOGGED_BASE: *value = (c & CH_CFG_LOGGED) ? 1U : 0U;    return 0;
+    case FLASH_PARAMID_LAMP_CHECK_BASE:
+        if (ch > PDB_CH8_CTRL) {
+            return -1;                      /* PDB_STARTUP never runs it for charge */
+        }
+        *value = (c & CH_CFG_LAMP_CHECK) ? 1U : 0U;
+        return 0;
+    default:                        return -1;
+    }
+}

@@ -19,10 +19,7 @@
 #include "task.h"
 #include "queue.h"
 
-#ifndef SHUTDOWN_IRQ_PRIO
-#define SHUTDOWN_IRQ_PRIO   6U
-#endif
-
+#define SHUTDOWN_IRQ_PRIO   6U     /* Shutdown log priority */
 #define SHUTDOWN_QUEUE_LEN  32U
 
 static QueueHandle_t     shutdown_queue;
@@ -42,6 +39,7 @@ static const shutdown_pin_t shutdown_pins[SHUTDOWN_NUM] = {
     [R_ESTOP]    = { R_ESTOP_VT_GPIO_Port,  R_ESTOP_VT_Pin  },  /* PB8,  EXTI8  */
     [LVBB]       = { LVBB_VT_GPIO_Port,     LVBB_VT_Pin     },  /* PC11, EXTI11 */
     [L_ESTOP]    = { L_ESTOP_VT_GPIO_Port,  L_ESTOP_VT_Pin  },  /* PB14, EXTI14 */
+    [I_SWITCH]   = { I_SWITCH_VT_GPIO_Port, I_SWITCH_VT_Pin },  /* PB15, EXTI15 */
 };
 /* Interrupt handlers */
 void EXTI2_IRQHandler(void)  { HAL_GPIO_EXTI_IRQHandler(BOTS_VT_Pin);     }
@@ -50,6 +48,7 @@ void EXTI7_IRQHandler(void)  { HAL_GPIO_EXTI_IRQHandler(BSPD_VT_Pin);     }
 void EXTI8_IRQHandler(void)  { HAL_GPIO_EXTI_IRQHandler(R_ESTOP_VT_Pin);  }
 void EXTI11_IRQHandler(void) { HAL_GPIO_EXTI_IRQHandler(LVBB_VT_Pin);     }
 void EXTI14_IRQHandler(void) { HAL_GPIO_EXTI_IRQHandler(L_ESTOP_VT_Pin);  }
+void EXTI15_IRQHandler(void) { HAL_GPIO_EXTI_IRQHandler(I_SWITCH_VT_Pin); }
 
 /* Converts a GPIO pin to its respective EXTI #*/
 static IRQn_Type exti_irq(uint16_t pin) {
@@ -76,7 +75,7 @@ void logging_gpio_init(void) {
     __HAL_RCC_GPIOC_CLK_ENABLE();
     __HAL_RCC_GPIOD_CLK_ENABLE();   /* BOTS on PD2 */
 
-    /* EXTI line (2, 6, 7, 8, 11, 14) */
+    /* EXTI line (2, 6, 7, 8, 11, 14, 15) */
     GPIO_InitTypeDef gpio = {
         .Mode = GPIO_MODE_IT_RISING_FALLING,
         .Pull = GPIO_NOPULL,
@@ -91,6 +90,9 @@ void logging_gpio_init(void) {
         HAL_NVIC_EnableIRQ(exti_irq(shutdown_pins[s].pin));
     }
 }
+
+void HAL_GPIO_EXTI_Rising_Callback(uint16_t GPIO_Pin)  { exti_edge(GPIO_Pin, 1U); }  /* shutdown */
+void HAL_GPIO_EXTI_Falling_Callback(uint16_t GPIO_Pin) { exti_edge(GPIO_Pin, 0U); }  /* cleared  */
 
 /**********************************************************************************
  * shutdown_read
@@ -172,5 +174,12 @@ static void exti_edge(uint16_t pin, uint8_t active) {
     }
 }
 
-void HAL_GPIO_EXTI_Rising_Callback(uint16_t GPIO_Pin)  { exti_edge(GPIO_Pin, 1U); }  /* shutdown */
-void HAL_GPIO_EXTI_Falling_Callback(uint16_t GPIO_Pin) { exti_edge(GPIO_Pin, 0U); }  /* cleared  */
+/********************************** FreeRTOS Tasks ********************************/
+
+void Shutdown_Log_Task(void* params) {
+    (void)params;
+
+    for (;;) {
+        
+    }
+}

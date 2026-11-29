@@ -5,8 +5,10 @@
  *
  * Author:  WWU FSAE 
  *          Jackson Newman
- * 
- * Last Uptdated: 11/6/26
+ *          Joey Florent
+ *          Nicole Swierstra
+ *
+ * Last Uptdated: 11/28/26
  *
  * Version: 0.1 v68
  *
@@ -25,9 +27,6 @@
  *          Logging / super logging
  *          control/ change parameters, change flash (CRITICAL),
  *              Change what channel is super logging, change states, etc.
- *          
- *          
- *          
  **********************************************************************************/
 #include <stdint.h>
 #include "stm32h5xx.h"
@@ -42,6 +41,8 @@
 #include "control.h"
 #include "can.h"
 #include "adc_dma.h"
+#include "adr_led.h"
+#include "uart.h"
 
 #include "FreeRTOS.h"
 #include "task.h"
@@ -49,7 +50,7 @@
 #include "queue.h"
 #include "semphr.h"
 
-PDB_STATE_t PDB_state;
+volatile PDB_STATE_t PDB_state;
 
 void CAN_rxTask(void* params);
 void Channel_Control_Task(void* params);
@@ -66,8 +67,14 @@ void main(){
     HAL_Init();
     settings_load();  /* before anything reads pdb_rt */
     adc_init();
-    channel_ctrl_Init();
+    channel_ctrl_init();
     logging_gpio_init();
+    pwm_init();
+    adr_led_init();
+    uart_init();
+    CAN_init();
+    // adc1_start();
+    //adc2_start();
 
     xTaskCreate(LV_Charge_Task,
                 "lv_charge",
@@ -111,9 +118,10 @@ void main(){
                                 pdFALSE,
                                 NULL,
                                 lamp_check_off_cb);
+
     vTaskStartScheduler();      /* never returns */
     for (;;) {
-      // GO!!!!
+      /* FUBAR */
     }
 }
 

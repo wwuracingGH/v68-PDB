@@ -326,13 +326,16 @@ uint16_t adc_read(adc_channel_t channel) {
     }
     return 0;
 }
+
+/********************************** FreeRTOS Tasks ********************************/
+
 /**********************************************************************************
  * CH_Cur_Log_Task
  *
  * Function:
  *      Latest 12-bit sample for a channel (0-4095), or 0 if channel isn't in the scan.
  **********************************************************************************/
-void CH_Cur_Log_Task(void *params) {
+void Current_Log_Task(void *params) {
     
     
 }

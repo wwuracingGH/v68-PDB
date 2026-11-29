@@ -19,7 +19,7 @@
 #include "channel_control.h"        /* PDB_CTRL_t, PDB_NUM_CTRL, PDB_NUM_OUTPUTS */
 
 #define SETTINGS_MAGIC          0xDEADAF00u
-#define SETTINGS_VERSION        3u         /* bump on ANY change to PDB_SETTINGS_t */
+#define SETTINGS_VERSION        4u         /* bump on ANY change to PDB_SETTINGS_t */
 
 /***************************** Flash Param IDs ************************************/
 /**********************************************************************************
@@ -30,8 +30,9 @@
  *   0x1n startup delay ms after PDB_STARTUP begins, CH_CFG_DELAY_NONE = never
  *   0x2n controllable  0/1
  *   0x3n logged        0/1
- * Charge slot (n = 8): lv_charge.c owns it, limit and delay are unused
- * CH0 12V/5V limits are not channel IDs, they use 0x70/0x71 (RAIL_LIMITS)
+ *   0x4n lamp check    0/1, PDB_STARTUP runs the lamp check when it turns this channel on
+ * Charge slot (n = 8): lv_charge.c owns it, limit, delay and lamp check are unused
+ * CH0 12V/5V limits are not channel IDs, they use 0x80/0x81 (RAIL_LIMITS)
  * magic, version and crc are not params
  **********************************************************************************/
 #define FLASH_PARAMID_CH_INDEX(id)      ((id) & 0x0FU)      /* -> PDB_CTRL_t */
@@ -47,6 +48,7 @@
 // #define FLASH_PARAMID_CH7_LIMIT         0x06U    No limits currently
 // #define FLASH_PARAMID_CH8_LIMIT         0x07U
 #define FLASH_PARAMID_CHARGE_LIMIT      0x08U
+
 
 #define FLASH_PARAMID_DELAY_BASE        0x10U
 #define FLASH_PARAMID_CH1_DELAY         0x10U
@@ -81,22 +83,33 @@
 #define FLASH_PARAMID_CH8_LOGGED        0x37U
 #define FLASH_PARAMID_CHARGE_LOGGED     0x38U
 
-/* LV charge window, ADC2 counts 0-4095 */
-#define FLASH_PARAMID_LV_THRESH_HIGH    0x40U
-#define FLASH_PARAMID_LV_THRESH_LOW     0x41U
+#define FLASH_PARAMID_LAMP_CHECK_BASE   0x40U
+#define FLASH_PARAMID_CH1_LAMP_CHECK    0x40U
+#define FLASH_PARAMID_CH2_LAMP_CHECK    0x41U
+#define FLASH_PARAMID_CH3_LAMP_CHECK    0x42U
+#define FLASH_PARAMID_CH4_LAMP_CHECK    0x43U
+#define FLASH_PARAMID_CH5_LAMP_CHECK    0x44U
+#define FLASH_PARAMID_CH6_LAMP_CHECK    0x45U
+#define FLASH_PARAMID_CH7_LAMP_CHECK    0x46U
+#define FLASH_PARAMID_CH8_LAMP_CHECK    0x47U
 
-/* PWM, 0-65535 */
-#define FLASH_PARAMID_FAN_PWM           0x50U
-#define FLASH_PARAMID_PUMP_PWM          0x51U
+/* LV charge window, ADC2 counts 0-4095 */
+#define FLASH_PARAMID_LV_THRESH_HIGH    0x50U
+#define FLASH_PARAMID_LV_THRESH_LOW     0x51U
+
+/* PWM: duty cycles, fan frequency in Hz */
+#define FLASH_PARAMID_FAN_PWM           0x60U
+#define FLASH_PARAMID_PUMP_PWM          0x61U
+#define FLASH_PARAMID_FAN_FREQ_PWM      0x62U
 
 /* ADC */
-#define FLASH_PARAMID_ADC_SAMPLE_US     0x60U
-#define FLASH_PARAMID_ADC_OVERSAMPLE    0x61U
-#define FLASH_PARAMID_ADC_PRESCALER     0x62U
+#define FLASH_PARAMID_ADC_SAMPLE_US     0x70U
+#define FLASH_PARAMID_ADC_OVERSAMPLE    0x71U
+#define FLASH_PARAMID_ADC_PRESCALER     0x72U
 
 /* CH0 rail current limits (RAIL_LIMITS), DAC code 0-1023, 0 = highest limit */
-#define FLASH_PARAMID_12V_LIMIT         0x70U
-#define FLASH_PARAMID_5V_LIMIT          0x71U
+#define FLASH_PARAMID_12V_LIMIT         0x80U
+#define FLASH_PARAMID_5V_LIMIT          0x81U
 
 /****************************** Channel Config **********************************************/
 /********************************************************************************************
@@ -170,13 +183,13 @@ typedef struct {
 
 
 /**************************** PWM **********************************************/
-/* PWM_CONFIG: | B31-B16 pump | B15-B0 fan | */
-#define PWM_FAN_Pos             0U
-#define PWM_FAN_Msk             (0xFFFFUL << PWM_FAN_Pos)
-#define PWM_PUMP_Pos            16U
-#define PWM_PUMP_Msk            (0xFFFFUL << PWM_PUMP_Pos)
-#define PWM_CFG(pump, fan) ((((uint32_t)(pump) << PWM_PUMP_Pos) & PWM_PUMP_Msk) |\
-                            (((uint32_t)(fan)  << PWM_FAN_Pos)  & PWM_FAN_Msk))
+/* PWM_DUTY_CONFIG: | B31-B16 pump duty | B15-B0 fan duty | */
+#define PWM_FAN_DUTY_Pos             0U
+#define PWM_FAN_DUTY_Msk             (0xFFFFUL << PWM_FAN_DUTY_Pos)
+#define PWM_PUMP_DUTY_Pos            16U
+#define PWM_PUMP_DUTY_Msk            (0xFFFFUL << PWM_PUMP_DUTY_Pos)
+#define PWM_DUTY_CFG(pump, fan) ((((uint32_t)(pump) << PWM_PUMP_DUTY_Pos) & PWM_PUMP_DUTY_Msk) |\
+                                 (((uint32_t)(fan)  << PWM_FAN_DUTY_Pos)  & PWM_FAN_DUTY_Msk))
 
 /*************************** Flash ********************************************/
 /**********************************************************************************
@@ -185,7 +198,8 @@ typedef struct {
  * magic:             SETTINGS_MAGIC
  * version:           SETTINGS_VERSION
  * LV_CHARGE_THRESHS: | B23-B12 High V thresh | B11-B0 Low V thresh |
- * PWM_CONFIG:        | B31-B16 PUMP PWM | B15-B0 FAN PWM |
+ * PWM_DUTY_CONFIG:   | B31-B16 PUMP duty | B15-B0 FAN duty |
+ * PWM_FAN_FREQ:      fan PWM frequency in Hz, 16 bit (+ 16 bit spare)
  * RAIL_LIMITS:       | B25-B16 5V DAC code | B9-B0 12V DAC code |
  * channel_config:    one CH_CFG word per PDB_CTRL_t (CH1-CH6 limits live here)
  * crc:               CRC32 of everything before it. Keep last
@@ -194,7 +208,9 @@ typedef struct __attribute__((aligned(16))) {
     uint32_t            magic;
     uint32_t            version;
     uint32_t            LV_CHARGE_THRESHS;
-    uint32_t            PWM_CONFIG;
+    uint32_t            PWM_DUTY_CONFIG;
+    uint16_t            PWM_FAN_FREQ;
+    uint16_t            PWM_SPARE;          /* padding to maintain 4byte alignment */
     uint32_t            RAIL_LIMITS;
     PDB_CONFIGS_t       channel_config;
     PDB_ADC_SETTINGS_t  adc;
@@ -212,8 +228,9 @@ typedef struct {
     uint8_t  lamp_check[PDB_NUM_CTRL];
     uint16_t lv_thresh_high;
     uint16_t lv_thresh_low;
-    uint16_t fan_pwm;
-    uint16_t pump_pwm;
+    uint16_t fan_pwm_duty;
+    uint16_t fan_pwm_freq;  /* TODO maybe dont save the current Freq?*/
+    uint16_t pump_pwm_duty;  /* TODO maybe dont save the current DUTY*/
 } PDB_RUNTIME_t;
 
 extern PDB_SETTINGS_t pdb_settings;
@@ -224,5 +241,6 @@ void settings_load(void);           /* flash -> pdb_settings (defaults if bad) -
 void settings_decode(void);         /* pdb_settings -> pdb_rt, call after changing pdb_settings */
 void settings_reset_defaults(void);
 int  settings_save(void);
+int  settings_get(uint16_t id, uint32_t *value);   /* 0 = ok, -1 = unknown ID */
 
 #endif

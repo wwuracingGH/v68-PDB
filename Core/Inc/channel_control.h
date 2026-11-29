@@ -43,7 +43,7 @@ extern TimerHandle_t lamp_check_timer;
 #define VOL_MEM 1U
 #define NON_VOL_MEM 0U
 
-uint8_t channel_ctrl_Init(void);
+uint8_t channel_ctrl_init(void);
 uint8_t efuse_cur_ctrl(void);
 void PDB_CHANNEL_CTRL_REQ(PDB_CTRL_t ctrl, uint8_t val);
 void PDB_CHANNEL_SHUTDOWN(void);

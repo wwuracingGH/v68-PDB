@@ -28,6 +28,8 @@
  * desired voltage 3v * 0.2 = 0.6
  * 0.6v / steps =  740.7407
  *  */
+
+#define LV_CHARGE_PRIO      6U
 Charge_State_t lv_charge_state;
 TaskHandle_t lv_charge_task_handle;
 
@@ -40,10 +42,11 @@ static void switch_lv_charge_state(Charge_State_t next_state) {
     switch (next_state) {
         case idle:
             adc2_awd_set(0,thresh_low);
+            PDB_state.op_state = PDB_STATE_IDLE;
             break;
         case charging:
             adc2_awd_set(thresh_low, thresh_high);
-            PDB_state.lv_charge = 1;
+            PDB_state.op_state = PDB_STATE_CHARGING;
             break;
     }
 }

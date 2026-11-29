@@ -16,6 +16,10 @@
 
 #include <stdint.h>
 #include "shutdown_log.h"
+#include "can.h"
+
+#define NULL_shutdown 0xFFFF
+
 typedef enum {
     PDB_STATE_IDLE,
     PDB_STATE_INIT,
@@ -31,6 +35,8 @@ typedef struct {
     
 } PDB_STATE_t;
 
-extern PDB_STATE_t PDB_state;
+extern volatile PDB_STATE_t PDB_state;
+
+void Shared_processCAN(CAN_Message_t *msg);
 
 #endif

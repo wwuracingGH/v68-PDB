@@ -11,15 +11,20 @@
  * Function:
  **********************************************************************************/
 #include <stdint.h>
+#include <string.h>     /* memcpy, memcmp */
 #include "stm32h5xx.h"
-#include "config.h"
 #include "sys_params.h"
 #include "main.h"
-#include "delay.h"
 #include "flash.h"
+#include "canDefinitions.h"
+
+#include "config.h"
+#include "delay.h"
+
 #include "lv_charge.h"
 #include "pwm.h"
 #include "shutdown_log.h"
+#include "channel_control.h"
 #include "control.h"
 #include "can.h"
 #include "adc_dma.h"
@@ -29,12 +34,46 @@
 #include "timers.h"
 #include "queue.h"
 #include "semphr.h"
-
+ 
+void PDB_state_change(PDB_OP_STATE_t next_state, uint16_t new_shutdown) {
+    taskEnter_CRITICAL();
+    if (new_shutdown != NULL_SHUTDOWN) {
+        PDB_state.shutdown_state = new_shutdown;
+    }
+    taskEXIT_CRITICAL();
+}
 /**********************************************************************************
  * Shared_processCAN
  * 
  * Function:
  **********************************************************************************/
+void Shared_processCAN(CAN_Message_t *msg) {
+    switch (msg->id) {
+    case PDB_CANID_PARAM_CHANGE: {
+        PDB_ParamSet ps;
+        memcpy(&ps, msg->data, sizeof ps);
+        /* TODO: settings_set(ps.id, ps.setValue, ps.write); */
+        break;
+    }
+    case PDB_CANID_PARAM_REQUEST: {
+        PDB_ParamReq rq;
+        memcpy(&rq, msg->data, sizeof rq);
+        PDB_ParamReveal rv = { .id = rq.id };
+        uint32_t val;
+        if (settings_get(rq.id, &val) != 0) {
+            break;                          /* unknown ID: no reply */
+        }
+        rv.setValue = val;                  /* via a local: setValue is in a packed struct */
+
+        CAN_sendmessage(msg->bus_id == CAN1_BUS ? FDCAN1 : FDCAN2, /* selects bus */
+                        PDB_CANID_PARAM_REVEAL, sizeof rv, (uint8_t *)&rv);
+        break;
+    }
+    default:
+        break;      /* garbage */
+    }
+}
+
 
 // void Shared_processCAN(CAN_Message_t* msg) {
 //     uint32_t tick = GetTick();

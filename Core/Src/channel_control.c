@@ -122,8 +122,6 @@ I2C_HandleTypeDef hi2c1;
 static HAL_StatusTypeDef dac_write(uint8_t reg, uint16_t val);
 static HAL_StatusTypeDef dac_read(uint8_t reg, uint16_t *val);
 
-/********************************** Functions *************************************/
-
 /**********************************************************************************
  * ch_gpio_init
  *
@@ -236,7 +234,7 @@ static void MX_I2C1_Init(void) {
 }
 
 /**********************************************************************************
- * channel_ctrl_Init
+ * channel_ctrl_init
  *
  * Function:
  *      All channel and charge enables low, I2C1 up, then every eFuse current limit
@@ -246,7 +244,7 @@ static void MX_I2C1_Init(void) {
  * Returns:
  *      efuse_cur_ctrl() status, bitmask of DAC outputs that failed. 0 = all good
  **********************************************************************************/
-uint8_t channel_ctrl_Init(void) {
+uint8_t channel_ctrl_init() {
     MX_I2C1_Init();             /* Set up I2C */
     ch_gpio_init();             /* Configure the GPIO for CTRL, all off */
     delay_ms(DAC_PWRUP_MS);     /* DAC power-up time just in case */
@@ -262,7 +260,7 @@ uint8_t channel_ctrl_Init(void) {
  *      path is lv_charge.c's. Blocks with vTaskDelay so it has to run in a task,
  *      needs high priority
  **********************************************************************************/
-void PDB_STARTUP(void) {
+void PDB_STARTUP() {
     uint8_t    order[PDB_NUM_OUTPUTS];
     uint32_t   n      = 0;
     TickType_t waited = 0;
@@ -323,7 +321,7 @@ void PDB_CHANNEL_CTRL_REQ(PDB_CTRL_t ctrl, uint8_t val) {
  *      calls, so it is safe from a task, an ISR or a fault handler.
  *      Leaves the charge path (PDB_CHARGE_CTRL) as it is.
  **********************************************************************************/
-void PDB_CHANNEL_SHUTDOWN(void) {
+void PDB_CHANNEL_SHUTDOWN() {
     for (uint32_t ch = PDB_CH1_CTRL; ch <= PDB_CH8_CTRL; ch++) {
         PDB_CHANNEL_CTRL_REQ((PDB_CTRL_t)ch, 0);
     }
@@ -398,21 +396,17 @@ static HAL_StatusTypeDef dac_read(uint8_t reg, uint16_t *val) {
 
 /**********************************************************************************
  * lamp_check_on
+ * lamp_check_off
  *
  * Function:
  *      Turn on lampcheck and start timer for 3 seconds
+ *      Turn off lampcheck, called from lamp_check_off_cb
  **********************************************************************************/
 void lamp_check_on() {
     GPIOC->BSRR = GPIO_BSRR_BS9;    /* on  */
     xTimerStart(lamp_check_timer, 0);
 }
 
-/**********************************************************************************
- * lamp_check_off
- *
- * Function:
- *      Called from lamp_check_off_cb, turns lampcheck off
- **********************************************************************************/
 void lamp_check_off() {
     GPIOC->BSRR = GPIO_BSRR_BR9;    /* off */
 }

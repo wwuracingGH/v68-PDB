@@ -21,7 +21,9 @@ typedef enum{
     R_ESTOP,
     LVBB,
     L_ESTOP,
-    SHUTDOWN_NUM
+    I_SWITCH,       /* Inertia switch */
+    SHUTDOWN_NUM,
+    NULL_SHUTDOWN
 } shutdown_t;
 
 /* One shutdown tap change, queued by the EXTI ISR for the logging task */
