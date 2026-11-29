@@ -18,10 +18,6 @@
 #include "FreeRTOS.h"
 #include "task.h"
 
-/******************************** Task Parameters **********************************/
-#define LV_CHARGE_TASK_PRIO     (tskIDLE_PRIORITY + 3)
-#define LV_CHARGE_TASK_STACK    256U
-
 /******************************** Channels ******************************************/
 
 /* Every measured PDB channel, used as the index for per-channel settings
@@ -102,7 +98,6 @@ extern TaskHandle_t lv_charge_task_handle;
 /* Words, not bytes! */
 #define SLOW_TASK_PRIORITY          1
 #define CAN_RX_TASK_STACK           512U
-#define SLOW_TASK_STACK             512U
 #define LV_CHARGE_TASK_STACK        256U
 #define SHUTDOWN_LOG_TASK_STACK     512U
 #define CURRENT_LOG_TASK_STACK      512U

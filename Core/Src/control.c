@@ -36,7 +36,7 @@
 #include "semphr.h"
  
 void PDB_state_change(PDB_OP_STATE_t next_state, uint16_t new_shutdown) {
-    taskEnter_CRITICAL();
+    taskENTER_CRITICAL();
     if (new_shutdown != NULL_SHUTDOWN) {
         PDB_state.shutdown_state = new_shutdown;
     }
@@ -71,6 +71,24 @@ void Shared_processCAN(CAN_Message_t *msg) {
     }
     default:
         break;      /* garbage */
+    }
+}
+
+/********************************** FreeRTOS Tasks ********************************/
+
+/**********************************************************************************
+ * PDB_CTRL_Task
+ *
+ * Function:
+ *      PDB state machine. Placeholder: highest priority task (PDB_CTRL_TASK_PRIO),
+ *      so it must block every loop or nothing below it ever runs.
+ **********************************************************************************/
+void PDB_CTRL_Task(void *params) {
+    (void)params;
+
+    for (;;) {
+        /* TODO: state machine */
+        vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
 

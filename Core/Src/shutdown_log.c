@@ -25,6 +25,8 @@
 static QueueHandle_t     shutdown_queue;
 static volatile uint32_t shutdown_drops;
 
+void exti_edge(uint16_t pin, uint8_t active);   /* defined below, used by the HAL EXTI callbacks */
+
 /* GPIO params struct */
 typedef struct {
     GPIO_TypeDef *port;
@@ -164,7 +166,7 @@ uint32_t shutdown_dropped(void) {
  * Function:
  *      Find out which tap triggered and its characteristics.
  **********************************************************************************/
-static void exti_edge(uint16_t pin, uint8_t active) {
+void exti_edge(uint16_t pin, uint8_t active) {
     for (uint32_t s = 0; s < SHUTDOWN_NUM; s++) {
         if (shutdown_pins[s].pin == pin) {
             shutdown_changed((shutdown_t)s, active);

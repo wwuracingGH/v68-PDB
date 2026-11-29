@@ -73,7 +73,7 @@ void main(){
     adr_led_init();
     uart_init();
     CAN_init();
-    // adc1_start();
+    //adc1_start();
     //adc2_start();
 
     xTaskCreate(LV_Charge_Task,

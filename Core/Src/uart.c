@@ -19,12 +19,12 @@
 UART_HandleTypeDef huart1;
 
 /**********************************************************************************
- * uart_Init
+ * uart_init
  *
  * Function:
  *      Clock + pins first (no HAL_UART_MspInit in this project), then the UART.
  **********************************************************************************/
-void uart_Init(void) {
+void uart_init(void) {
     /* USART1 kernel clock = PCLK2 (250 MHz) */
     RCC_PeriphCLKInitTypeDef clk = {
         .PeriphClockSelection = RCC_PERIPHCLK_USART1,

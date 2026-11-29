@@ -38,5 +38,6 @@ typedef struct {
 extern volatile PDB_STATE_t PDB_state;
 
 void Shared_processCAN(CAN_Message_t *msg);
+void PDB_CTRL_Task(void *params);
 
 #endif
