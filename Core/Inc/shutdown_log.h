@@ -35,11 +35,7 @@ typedef struct {
 
 void     logging_gpio_init(void);
 uint8_t  shutdown_read(shutdown_t sig);
-
-/* EXTI ISR, every edge: queues a shutdown_event_t, nothing else */
 void     shutdown_changed(shutdown_t sig, uint8_t active);
-
-/* Task side: next queued edge, waits up to `wait` ticks. false = nothing came */
 bool     shutdown_get_event(shutdown_event_t *e, TickType_t wait);
 uint32_t shutdown_dropped(void);    /* edges lost to a full queue */
 

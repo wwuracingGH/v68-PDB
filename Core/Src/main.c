@@ -61,7 +61,7 @@ void PDB_CTRL_Task(void* params);
 TimerHandle_t lamp_check_timer;
 static void lamp_check_off_cb(TimerHandle_t t) {(void)t; lamp_check_off();}
 
-void main(){
+int main(){
     sys_clk_init();     /* 250 MHz first. HAL_Init sizes the HAL tick from the clocks it sees */
     delay_init();
     HAL_Init();

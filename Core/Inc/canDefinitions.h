@@ -50,9 +50,15 @@ typedef uint8_t     MC_Byte;
 #define VCU_CANID_PARAM_CHANGE             0x106
 #define VCU_CANID_PARAM_REQUEST            0x107
 
-#define PDB_CANID_PARAM_REVEAL             0x305
-#define PDB_CANID_PARAM_CHANGE             0x306
-#define PDB_CANID_PARAM_REQUEST            0x307
+/* PDB, matches definitions/v68dbcnomultiplex.dbc (PD_*) */
+#define PDB_CANID_STATUS                   0x300    /* PD_Status */
+#define PDB_CANID_LOW_CHANNELS             0x301    /* PD_LowChannels */
+#define PDB_CANID_HIGH_CHANNELS            0x302    /* PD_HighChannels */
+#define PDB_CANID_CONTROL                  0x303    /* PD_ControlOrWhatever */
+#define PDB_CANID_SHUTDOWN_TAP_LOG         0x308    /* not in the DBC yet */
+#define PDB_CANID_PARAM_REVEAL             0x310    /* PD_Param_Reveal */
+#define PDB_CANID_PARAM_CHANGE             0x311    /* PD_Param_Change */
+#define PDB_CANID_PARAM_REQUEST            0x312    /* PD_Param_Request */
 
 #define MC_CANID_TEMPERATURE1              0x0A0
 #define MC_CANID_TEMPERATURE2              0x0A1
@@ -404,20 +410,63 @@ VCU_CANSTRUCT {
 } VCU_ParamReq;
 
 /******************************** PDB **************************************************/
-PDB_CANSTRUCT {             /* 0x306 PDB_Param_Change, 6 bytes */
+PDB_CANSTRUCT {             /* 0x300 PD_Status, 7 bytes */
+    int16_t lv_voltage;     /* PD_LV_System_Voltage, 0.1 V */
+    int16_t lv_current;     /* PD_LV_System_Current, 0.1 A */
+    uint8_t shutdown;       /* PD_Shutdown_Status */
+    uint8_t charging;       /* PD_Charging_Status */
+    uint8_t channels;       /* PD_Channel_Status */
+} PDB_Status;
+
+PDB_CANSTRUCT {             /* 0x301 PD_LowChannels, 8 bytes */
+    int16_t ch1;            /* PD_Current_Channel1, 0.001 A */
+    int16_t ch2;
+    int16_t ch3;
+    int16_t ch4;
+} PDB_LowChannels;
+
+PDB_CANSTRUCT {             /* 0x302 PD_HighChannels, 8 bytes */
+    int16_t ch5;            /* PD_Current_Channel5, 0.001 A */
+    int16_t ch6;
+    int16_t ch7;
+    int16_t ch8;
+} PDB_HighChannels;
+
+PDB_CANSTRUCT {             /* 0x303 PD_ControlOrWhatever, 8 bytes, placeholder in the DBC */
+    uint64_t idk;           /* PD_IDK */
+} PDB_Control;
+
+PDB_CANSTRUCT {             /* 0x311 PD_Param_Change, 6 bytes */
     uint32_t setValue;
     uint16_t id    : 15;
     uint16_t write : 1;     /* 1 = also save to flash */
 } PDB_ParamSet;
 
-PDB_CANSTRUCT {             /* 0x307 PDB_Param_Request, 2 bytes */
+PDB_CANSTRUCT {             /* 0x312 PD_Param_Request, 2 bytes */
     uint16_t id;
 } PDB_ParamReq;
 
-PDB_CANSTRUCT {             /* 0x305 PDB_Param_Reveal, 6 bytes */
+PDB_CANSTRUCT {             /* 0x310 PD_Param_Reveal, 6 bytes */
     uint32_t setValue;
     uint16_t id;
 } PDB_ParamReveal;
+
+PDB_CANSTRUCT {             /* 0x308 PDB_ShutdownTap_Log, 8 bytes, not in the DBC yet */
+    uint32_t tick;          /* ms since boot when it changed */
+    uint8_t  sig;           /* shutdown_t that changed */
+    uint8_t  active;        /* 1 = new shutdown, 0 = cleared */
+    uint16_t state;         /* all taps after this change, bit n = shutdown_t n */
+} PDB_ShutdownTap_Log;
+
+/* Frame lengths from the DBC, catches a layout that drifts */
+_Static_assert(sizeof(PDB_Status)          == 7, "PD_Status is 7 bytes");
+_Static_assert(sizeof(PDB_LowChannels)     == 8, "PD_LowChannels is 8 bytes");
+_Static_assert(sizeof(PDB_HighChannels)    == 8, "PD_HighChannels is 8 bytes");
+_Static_assert(sizeof(PDB_Control)         == 8, "PD_ControlOrWhatever is 8 bytes");
+_Static_assert(sizeof(PDB_ParamSet)        == 6, "PD_Param_Change is 6 bytes");
+_Static_assert(sizeof(PDB_ParamReq)        == 2, "PD_Param_Request is 2 bytes");
+_Static_assert(sizeof(PDB_ParamReveal)     == 6, "PD_Param_Reveal is 6 bytes");
+_Static_assert(sizeof(PDB_ShutdownTap_Log) == 8, "PDB_ShutdownTap_Log is 8 bytes");
 /* END PDB */
 
 /* 4 bytes if normal, 8 bytes if lapped */

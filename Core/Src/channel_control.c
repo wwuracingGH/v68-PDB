@@ -98,7 +98,7 @@ static const ch_pin_t ctrl_pins[PDB_NUM_CTRL] = {
 #define DAC_ADDR_BRDCAST    0x47U       /* hits every DACx3608 on the bus, write only */
 
 /* One DAC on I2C1 */
-static const uint8_t dac_addr = DAC_ADDR_A0_AGND;   /* TODO: confirm A0 strap on the schematic */
+static const uint8_t dac_addr = DAC_ADDR_A0_AGND;   /* 1001 000, A0 to AGND per schematic */
 
 /* Data register for each DAC output, indexed by PDB_DAC_t */
 static const uint8_t dac_ch_reg[PDB_NUM_DAC] = {

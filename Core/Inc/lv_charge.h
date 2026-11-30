@@ -27,7 +27,7 @@ void lv_charge_off(void);
 void LV_Charge_Task(void *params);
 void switch_lv_charge_state(Charge_State_t next_state);
 
-volatile extern Charge_State_t lv_charge_state;
+extern volatile Charge_State_t lv_charge_state;
 
 
 #endif

@@ -20,9 +20,6 @@
 #include "adc_dma.h"
 #include "FreeRTOS.h"
 #include "task.h"
-#include "timers.h"
-#include "queue.h"
-#include "semphr.h"
 
 /* steps = 3.3/2^12 = 0.81 mv
  * voltage divider 1.5/7.5 = 0.2

@@ -18,20 +18,15 @@
 #include "flash.h"
 #include "canDefinitions.h"
 
-#include "config.h"
-#include "delay.h"
-
 #include "lv_charge.h"
 #include "pwm.h"
 #include "shutdown_log.h"
 #include "channel_control.h"
 #include "control.h"
 #include "can.h"
-#include "adc_dma.h"
 
 #include "FreeRTOS.h"
 #include "task.h"
-#include "timers.h"
 #include "queue.h"
 #include "semphr.h"
 typedef struct {
@@ -250,6 +245,8 @@ void PDB_CTRL_Task(void *params) {
 
             /* Execute Change */
             int status = param_change(msg.ps);
+
+            /* handle failures */
             if (status == -1) {
                 param_reply(msg.bus, id | PARAM_REVEAL_ERR, PARAM_ERR_UNKNOWN_ID);
 

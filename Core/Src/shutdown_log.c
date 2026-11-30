@@ -15,6 +15,9 @@
 #include "shutdown_log.h"
 #include "main.h"
 #include "sys_params.h"
+#include "can.h"                /* CAN_sendmessage */
+#include "canDefinitions.h"     /* PDB_ShutdownTap_Log, PDB_CANID_SHUTDOWN_TAP_LOG */
+#include "control.h"            /* PDB_state */
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
@@ -175,13 +178,35 @@ bool shutdown_get_event(shutdown_event_t *e, TickType_t wait) {
 uint32_t shutdown_dropped(void) {
     return shutdown_drops;
 }
-\
+
 /********************************** FreeRTOS Tasks ********************************/
 
+/**********************************************************************************
+ * shutdown_dropped
+ *
+ * Function:
+ *      Processes shutdown tap changes. Updates the PDB State shutdown bit map as well
+ **********************************************************************************/
 void Shutdown_Log_Task(void* params) {
     (void)params;
-
+    shutdown_event_t e;
     for (;;) {
-        
+        if (xQueueReceive(shutdown_queue, &e, portMAX_DELAY) == pdTRUE) {
+            /* Running bitmap of open taps, this task is its only writer */
+            uint16_t bit = (uint16_t)(1U << e.sig);
+            if (e.active) {
+                PDB_state.shutdown_state |= bit;
+            } else {
+                PDB_state.shutdown_state &= (uint16_t)~bit;
+            }
+
+            PDB_ShutdownTap_Log log = {
+                .tick   = e.tick,
+                .sig    = e.sig,
+                .active = e.active,
+                .state  = PDB_state.shutdown_state,
+            };
+            CAN_sendmessage(FDCAN2, PDB_CANID_SHUTDOWN_TAP_LOG, sizeof log, (uint8_t *)&log);
+        }
     }
 }
