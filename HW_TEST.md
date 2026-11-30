@@ -12,7 +12,7 @@ Bring-up procedure for the partly populated Rev A board, using the `HW_TEST` fir
 | | |
 |---|---|
 | Firmware | ST-Link on SWD, then `make hwtest`: builds the test firmware and flashes it. `make flash` does the same for the normal firmware |
-| PC, Windows + Kvaser | Install the Kvaser driver package and Python 3 from python.org, then double-click `tools\pdb_hwtest.bat`. It installs python-can the first time |
+| PC, Windows + Kvaser | Install the Kvaser driver package and Python 3 (3.12+) from python.org, then double-click `tools\pdb_hwtest.bat`. It installs python-can the first time (needs internet once), picks the first real Kvaser and finds the bitrate. The `definitions` submodule isn't needed |
 | PC, Linux | `pip install python-can`, `sudo ip link set can0 up type can bitrate 1000000` (250000 for CAN1), then `python3 tools/pdb_hwtest.py` |
 | Bitrate | CAN1 (PA11/PA12) is 250 kbit/s, CAN2 (PB5/PB13) is 1 Mbit/s. With the Kvaser the console finds it by itself |
 | Equipment | Bench PSU with current limit, DMM, scope, electronic load or power resistors |

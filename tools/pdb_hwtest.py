@@ -7,7 +7,7 @@ It finds the PDB, prints the self-test, then takes commands at the pdb> prompt (
 lists them) and prints channel / shutdown tap changes as they happen.
 One-shot commands work too:  pdb_hwtest.py ch 5 on
 
-Adapter: Windows defaults to Kvaser channel 0 and finds the bitrate itself (1 Mbit/s = CAN2,
+Adapter: Windows uses the first Kvaser it finds and finds the bitrate itself (1 Mbit/s = CAN2,
 then 250 kbit/s = CAN1). Linux defaults to SocketCAN can0, bring it up first:
     sudo ip link set can0 up type can bitrate 1000000
 Others: -i pcan -c PCAN_USBBUS1, -i slcan -c COM3, ...   -b forces a bitrate.
@@ -80,7 +80,6 @@ HELP = """
 NOT_HEARD = """  Nothing heard from the PDB. Check:
     - board powered, HW_TEST firmware flashed (LED did the red/green/blue/white walk)
     - adapter on the bus with the transceiver, CANH/CANL not swapped, 120 ohm termination
-    - Kvaser plugged in (with no device, channel 0 can be a Kvaser virtual channel)
   Commands still work if it shows up later."""
 
 
@@ -93,13 +92,31 @@ def u16(d, i):
     return d[i] | d[i + 1] << 8
 
 
+# Copy of definitions/nodes/pdb.csv for a checkout without the definitions submodule
+# (a plain `git clone` leaves it empty). The CSV wins when it's there.
+PARAMS_BUILTIN = {
+    "CH1_LIMIT": 0x00, "CH2_LIMIT": 0x01, "CH3_LIMIT": 0x02, "CH4_LIMIT": 0x03, "CH5_LIMIT": 0x04,
+    "CH6_LIMIT": 0x05, "CH1_DELAY": 0x10, "CH2_DELAY": 0x11, "CH3_DELAY": 0x12, "CH4_DELAY": 0x13,
+    "CH5_DELAY": 0x14, "CH6_DELAY": 0x15, "CH7_DELAY": 0x16, "CH8_DELAY": 0x17, "CH1_CTRL": 0x20,
+    "CH2_CTRL": 0x21, "CH3_CTRL": 0x22, "CH4_CTRL": 0x23, "CH5_CTRL": 0x24, "CH6_CTRL": 0x25,
+    "CH7_CTRL": 0x26, "CH8_CTRL": 0x27, "CHARGE_CTRL": 0x28, "CH1_LOGGED": 0x30,
+    "CH2_LOGGED": 0x31, "CH3_LOGGED": 0x32, "CH4_LOGGED": 0x33, "CH5_LOGGED": 0x34,
+    "CH6_LOGGED": 0x35, "CH7_LOGGED": 0x36, "CH8_LOGGED": 0x37, "CHARGE_LOGGED": 0x38,
+    "CH1_LAMP_CHECK": 0x40, "CH2_LAMP_CHECK": 0x41, "CH3_LAMP_CHECK": 0x42, "CH4_LAMP_CHECK": 0x43,
+    "CH5_LAMP_CHECK": 0x44, "CH6_LAMP_CHECK": 0x45, "CH7_LAMP_CHECK": 0x46, "CH8_LAMP_CHECK": 0x47,
+    "LV_THRESH_HIGH": 0x50, "LV_THRESH_LOW": 0x51, "FAN_PWM": 0x60, "PUMP_PWM": 0x61,
+    "FAN_FREQ_PWM": 0x62, "ADC_SAMPLE_US": 0x70, "ADC_OVERSAMPLE": 0x71, "ADC_PRESCALER": 0x72,
+    "12V_LIMIT": 0x80, "5V_LIMIT": 0x81,
+}
+
+
 def load_params():
     path = Path(__file__).resolve().parent.parent / "definitions" / "nodes" / "pdb.csv"
     try:
-        with open(path, newline="") as f:
+        with open(path, newline="", encoding="utf-8") as f:
             return {row["Channel"].upper(): int(row["ID"], 16) for row in csv.DictReader(f)}
-    except OSError:
-        return {}
+    except (OSError, KeyError, ValueError):
+        return dict(PARAMS_BUILTIN)
 
 
 def param_id(text, params):
@@ -147,6 +164,10 @@ def describe_reply(d):
     if op == OP["canstat"]:
         return (f"canstat CAN{idx + 1}: LEC={LEC[p[0] & 7]} EP={p[0] >> 5 & 1} BO={p[0] >> 7 & 1} "
                 f"TEC={p[1]} REC={p[2]} INIT={p[3]} rx_dropped={u16(p, 4)}")
+    if op == OP["led"]:
+        return "led: set"
+    if op == OP["reset"]:
+        return "reset: rebooting, the self-test prints by itself in about 2 s"
     if op == OP["defaults"]:
         return f"defaults: DAC fail mask=0x{p[0]:02X} save rc={struct.unpack('b', p[1:2])[0]}"
     if op == OP["selftest"]:
@@ -196,24 +217,69 @@ def heard_pdb(bus, secs=1.2):
     return False
 
 
+class SetupError(Exception):
+    """Adapter / driver problem, printed as plain text instead of a traceback"""
+
+
+def pick_kvaser_channel():
+    """First real Kvaser channel. CANlib also lists virtual channels, which open fine
+    but never see the PDB, so channel 0 isn't safe to assume."""
+    try:
+        configs = can.detect_available_configs(interfaces=["kvaser"])
+    except Exception:
+        configs = []
+    if not configs:
+        raise SetupError("No Kvaser found. Plug it in (Kvaser Device Guide should list it). If it is "
+                         "plugged in, install \"Kvaser Drivers for Windows\" from kvaser.com.")
+    real = [c for c in configs if "virtual" not in str(c.get("device_name", "")).lower()]
+    if not real:
+        raise SetupError("No Kvaser plugged in (only Kvaser virtual channels found). Plug it in and "
+                         "check that Kvaser Device Guide lists it.")
+    c = real[0]
+    print(f"Using {c.get('device_name', 'Kvaser')}, serial {c.get('serial', '?')} (-c {c['channel']})")
+    return c["channel"]
+
+
+def make_bus(interface, channel, bitrate=None):
+    kwargs = {"bitrate": bitrate} if bitrate else {}
+    try:
+        return can.Bus(interface=interface, channel=channel, **kwargs)
+    except Exception as e:
+        hint = ""
+        if interface == "kvaser" and "not found" in str(e).lower():
+            hint = "\n  Is the Kvaser plugged in, and is that the right channel number?"
+        elif interface == "kvaser":
+            hint = ("\n  Is another program (Kvaser CanKing, another copy of this console) using it "
+                    "at a different bitrate? Close it and try again.")
+        elif interface == "socketcan":
+            hint = f"\n  Bring it up first: sudo ip link set {channel} up type can bitrate 1000000"
+        raise SetupError(f"Couldn't open {interface} channel {channel}: {e}{hint}") from None
+
+
 def open_bus(a):
     """Returns (bus, heard). Tries 1 Mbit/s then 250 kbit/s unless -b is given; SocketCAN
     takes its bitrate from `ip link` instead."""
-    chan = int(a.channel) if a.channel.isdigit() else a.channel
+    if a.channel is not None:
+        chan = int(a.channel) if a.channel.isdigit() else a.channel
+    elif a.interface == "kvaser":
+        chan = pick_kvaser_channel()
+    else:
+        chan = "can0"
+
     if a.interface == "socketcan":
-        bus = can.Bus(interface=a.interface, channel=chan)
+        bus = make_bus(a.interface, chan)
         heard = heard_pdb(bus)
-        print(f"{'Found the PDB' if heard else 'Listening'} on {a.channel}")
+        print(f"{'Found the PDB' if heard else 'Listening'} on {chan}")
         return bus, heard
 
     rates = [a.bitrate] if a.bitrate else [1000000, 250000]
     for rate in rates:
-        bus = can.Bus(interface=a.interface, channel=chan, bitrate=rate)
+        bus = make_bus(a.interface, chan, rate)
         if heard_pdb(bus):
             print(f"Found the PDB at {rate // 1000} kbit/s ({'CAN2' if rate == 1000000 else 'CAN1' if rate == 250000 else 'custom'})")
             return bus, True
         bus.shutdown()
-    bus = can.Bus(interface=a.interface, channel=chan, bitrate=rates[0])
+    bus = make_bus(a.interface, chan, rates[0])
     print(f"Listening at {rates[0] // 1000} kbit/s")
     return bus, False
 
@@ -319,10 +385,11 @@ class Parser(argparse.ArgumentParser):
 
 
 def build_parser():
-    windows = sys.platform == "win32"   # Windows: Kvaser CANlib channel 0, Linux: SocketCAN can0
+    windows = sys.platform == "win32"   # Windows: Kvaser CANlib, Linux: SocketCAN
     ap = Parser(prog="pdb_hwtest", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-i", "--interface", default="kvaser" if windows else "socketcan")
-    ap.add_argument("-c", "--channel", default="0" if windows else "can0")
+    ap.add_argument("-c", "--channel", default=None,
+                    help="default: first real Kvaser channel, or can0 for SocketCAN")
     ap.add_argument("-b", "--bitrate", type=int, default=None, help="default: find it (1M, then 250k)")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("monitor", help="print everything until Ctrl-C")
@@ -430,7 +497,10 @@ def main():
         ap.print_usage()
         sys.exit(f"error: {e}")
     params = load_params()
-    bus, heard = open_bus(a)
+    try:
+        bus, heard = open_bus(a)
+    except SetupError as e:
+        sys.exit(f"\n{e}\n")
     link = Link(bus)
     try:
         if a.cmd is None:
