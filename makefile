@@ -95,6 +95,14 @@ flash: $(BUILD_DIR)/$(TARGET).elf
 hwtest:
 	$(MAKE) HW_TEST=1 flash
 
+# Prebuilt bench test firmware that Windows testers flash with tools/flash_hwtest.bat.
+# Run this and commit the .hex whenever the firmware changes
+HWTEST_HEX = tools/firmware/v68pdb_hwtest.hex
+hwtest-hex:
+	$(MAKE) HW_TEST=1 all
+	@mkdir -p $(dir $(HWTEST_HEX))
+	$(OBJCOPY) -O ihex build_hwtest/$(TARGET).elf $(HWTEST_HEX)
+
 -include $(OBJECTS:.o=.d)
 
-.PHONY: all clean program flash hwtest
+.PHONY: all clean program flash hwtest hwtest-hex
