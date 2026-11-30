@@ -208,83 +208,9 @@ typedef uint8_t     MC_Byte;
   (((data) <<  8) & 0x000000FF00000000) | (((data) << 24) & 0x0000FF0000000000) | \
   (((data) << 40) & 0x00FF000000000000) | (((data) << 56) & 0xFF00000000000000) ) 
 
-const char* MC_Post_Errors[32] = {
-    //0
-    "Hardware Gate/Desaturation Fault",
-    "Hardware Overcurrent Fault",
-    "Accelerator Shorted",
-    "Accelerator Open",
-    "Current Sensor Low",
-    "Current Sensor High",
-    "Module Temperature Low",
-    "Module Temperature High",
-    //1
-    "Control PCB Temperature Low",
-    "Control PCB Temperature High",
-    "GateDrive PCB Temperature Low",
-    "GateDrive PCB Temperature High",
-    "5V Sense Voltage Low",
-    "5V Sense Voltage High",
-    "12V Sense Voltage Low",
-    "12V Sense Voltage High",
-    //2
-    "2.5V Sense Voltage Low",
-    "2.5V Sense Voltage High",
-    "1.5V Sense Voltage Low",
-    "1.5V Sense Voltage High",
-    "DC Bus Voltage High",
-    "DC Bus Voltage Low",
-    "Pre-Charge Timeout",
-    "Pre-Charge Voltage Failure",
-    //3
-    "EEPROM Checksum Invalid",
-    "EEPROM Data Out Of Range",
-    "EEPROM Update Required",
-    "Hardware DC Bus Over-Voltage during Initalization",
-    "",
-    "",
-    "Brake Shorted",
-    "Brake Open"
-};
-
-const char* MC_Run_Errors[32] = {
-    //4
-    "Motor Overspeed Fault",
-    "Over-Current Fault",
-    "Over-Voltage Fault",
-    "Inverter Over-Temperature Fault",
-    "Accelerator Input Shorted Fault",
-    "Accelerator Input Open Fault",
-    "Direction Command Fault",
-    "Inverter Response Timeout Fault",
-    //5
-    "Hardware Gate Desaturation Fault",
-    "Hardware Over-Current Fault",
-    "Under-Voltage Fault",
-    "CAN Command Message Lost Fault",
-    "Motor Over-Temperature Fault",
-    "",
-    "",
-    "",
-    //6
-    "Brake Input Shorted Fault",
-    "Brake Input Open Fault",
-    "Module A Over-Temperature Fault",
-    "Module B Over-Temperature Fault",
-    "Module C Over-Temperature Fault",
-    "PCB Over-Temperature Fault",
-    "Gate Drive Board 1 Over-Temperature Fault",
-    "Gate Drive Board 2 Over-Temperature Fault",
-    //7
-    "Gate Drive Board 3 Over-temperature Fault",
-    "Current Sensor Fault",
-    "",
-    "",
-    "",
-    "",
-    "Resolver Not Connected",
-    ""
-};
+/* Defined in can.c, one copy for the whole build */
+extern const char* const MC_Post_Errors[32];
+extern const char* const MC_Run_Errors[32];
 
 MC_CANSTRUCT  {
     MC_Temperature      moduleATemp;

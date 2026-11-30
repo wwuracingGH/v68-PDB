@@ -61,9 +61,6 @@ void CAN_sendmessage(FDCAN_GlobalTypeDef* FDCAN, uint16_t id, uint8_t length, ui
 int CAN_bytesFromDLC(int dlc);
 int CAN_DLCFromBytes(int bytes);
 void CAN_rxTask(void* params);
-void Shared_processCAN(CAN_Message_t* msg);
-
-/* New */
 uint32_t CAN_rxDropped(uint16_t bus);
 bool CAN_getMessage(uint16_t bus, CAN_Message_t* msg, TickType_t wait);
 

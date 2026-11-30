@@ -16,18 +16,20 @@
 #include <string.h>     /* memcpy, memcmp */
 #include "stm32h533xx.h"
 #include "can.h"
+#include "flash.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "timers.h"
 #include "queue.h"
 #include "semphr.h"
+#include "canDefinitions.h"
+
 /* FreeRTOS */
 static QueueHandle_t rx_queue[CAN_NUM_BUSES];   /* Two Queue Handles */
 static SemaphoreHandle_t tx_mutex[CAN_NUM_BUSES];
 static volatile uint32_t rx_dropped[CAN_NUM_BUSES];
 static bool startup = true;
 
-/* write the shared process can later*/
 __attribute__((weak)) void Shared_processCAN(CAN_Message_t* msg) { (void)msg; }
 
 /*******************************************************************************
@@ -291,7 +293,6 @@ static void CAN_FIFO_Process(FDCAN_GlobalTypeDef* FDCAN, CAN_Bus_t bus, int fifo
  * fdcanX_itX_handler()
  * 
  * Activates when the FIFO interrupt triggers. Sends it to CAN_FIFO_Process...
- * 
  *******************************************************************************/
 void FDCAN1_IT0_IRQHandler() {
     BaseType_t xHigherPriorityTaskWoken = pdFALSE;
@@ -336,8 +337,10 @@ uint32_t CAN_rxDropped(uint16_t bus) {
     return rx_dropped[bus];
 }
 
+/******************************* FreeRTOS *****************************************/
+
 /*******************************************************************************
- * void CAN_rxTask(void* params)
+ * void CAN_rxTask
  * 
  * One task per bus, params = CAN_Bus_t (see main.c). can1_rx is higher priority,
  * so CAN1's queue empties first when both have messages.
@@ -355,4 +358,3 @@ void CAN_rxTask(void* params) {
             Shared_processCAN(&msg);
     }
 }
-

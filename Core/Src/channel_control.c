@@ -238,7 +238,7 @@ static void MX_I2C1_Init(void) {
  *
  * Function:
  *      All channel and charge enables low, I2C1 up, then every eFuse current limit
- *      loaded into the DAC53608 from pdb_rt. Needs delay_init(), HAL_Init() and
+ *      loaded into the DAC53608 from pdb_settings. Needs delay_init(), HAL_Init() and
  *      settings_load() first.
  *
  * Returns:
@@ -267,12 +267,12 @@ void PDB_STARTUP() {
 
     /* Channels that start, sorted by delay (insertion sort, 8 entries) */
     for (uint32_t ch = PDB_CH1_CTRL; ch <= PDB_CH8_CTRL; ch++) {
-        if (pdb_rt.delay_ms[ch] == CH_CFG_DELAY_NONE) {
+        if (pdb_settings.params.delay_ms[ch] == CH_CFG_DELAY_NONE) {
             continue;
         }
         uint32_t j = n++;
 
-        while (j > 0U && pdb_rt.delay_ms[order[j - 1U]] > pdb_rt.delay_ms[ch]) {
+        while (j > 0U && pdb_settings.params.delay_ms[order[j - 1U]] > pdb_settings.params.delay_ms[ch]) {
             order[j] = order[j - 1U];
             j--;
 
@@ -281,7 +281,7 @@ void PDB_STARTUP() {
     }
 
     for (uint32_t i = 0; i < n; i++) {
-        TickType_t due = pdMS_TO_TICKS(pdb_rt.delay_ms[order[i]]);
+        TickType_t due = pdMS_TO_TICKS(pdb_settings.params.delay_ms[order[i]]);
         if (due > waited) {
             vTaskDelay(due - waited);
             waited = due;
@@ -289,7 +289,7 @@ void PDB_STARTUP() {
 
         /* TODO: return here if a shutdown/fault happened during the last delay */
         PDB_CHANNEL_CTRL_REQ((PDB_CTRL_t)order[i], 1);
-        if (pdb_rt.lamp_check[order[i]]) {
+        if (pdb_settings.params.lamp_check[order[i]]) {
             lamp_check_on();
         }
     }
@@ -345,14 +345,13 @@ uint8_t efuse_cur_ctrl(void) {
     uint8_t status = 0;
 
     for (uint32_t i = 0; i < PDB_NUM_DAC; i++) {
-        uint16_t desired_cur = DAC_DATA(pdb_rt.limit[i]);
+        uint16_t desired_cur = DAC_DATA(pdb_settings.params.limit[i]);
         uint16_t actual_cur  = 0;
 
         if (dac_write(dac_ch_reg[i], desired_cur) != HAL_OK ||
-            dac_read(dac_ch_reg[i], &actual_cur)  != HAL_OK) {
-            if ((actual_cur & DAC_DATA_Msk) != desired_cur) {
-                status |= (uint8_t)(1U << i);
-            }
+            dac_read(dac_ch_reg[i], &actual_cur)  != HAL_OK ||
+            (actual_cur & DAC_DATA_Msk) != desired_cur) {
+            status |= (uint8_t)(1U << i);
         }
     }
 

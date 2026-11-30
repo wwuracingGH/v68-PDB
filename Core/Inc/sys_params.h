@@ -94,13 +94,15 @@ extern TaskHandle_t lv_charge_task_handle;
 #define SHUTDOWN_LOG_TASK_PRIO      4
 #define CURRENT_LOG_TASK_PRIO       6
 #define PDB_CTRL_TASK_PRIO          8
+#define FLASH_SAVE_TASK_PRIO        1
+#define SLOW_TASK_PRIO              1
 
 /* Words, not bytes! */
-#define SLOW_TASK_PRIORITY          1
 #define CAN_RX_TASK_STACK           512U
 #define LV_CHARGE_TASK_STACK        256U
 #define SHUTDOWN_LOG_TASK_STACK     512U
 #define CURRENT_LOG_TASK_STACK      512U
 #define PDB_CTRL_TASK_STACK         512U
+#define FLASH_SAVE_TASK_STACK       512U
 
 #endif

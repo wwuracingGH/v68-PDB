@@ -1,0 +1,4 @@
+[submodule "definitions"]
+	path = definitions
+	url = https://github.com/wwuracingGH/v68-vsw-definitions.git
+	branch = PDB_dev

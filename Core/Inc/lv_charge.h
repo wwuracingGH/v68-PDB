@@ -1,12 +1,10 @@
 /**********************************************************************************
- * Project: Viking V68 PDB
- * 
- * main.c
+ * lv_charge.h
  *
  * Author:  WWU FSAE 
  *          Jackson Newman
  * 
- * Last Uptdated: 11/12/26
+ * Last Uptdated: 11/29/26
  *
  * Version: 0.1 v68
  *
@@ -15,6 +13,8 @@
 #ifndef LV_CHARGE_H
 #define LV_CHARGE_H
 
+#define LV_CHARGE_PRIO      6U
+
 typedef enum {
     idle,
     init,
@@ -22,9 +22,12 @@ typedef enum {
 } Charge_State_t;
 
 void lv_charge_init(void);
+void lv_charge_on(void);
+void lv_charge_off(void);
 void LV_Charge_Task(void *params);
+void switch_lv_charge_state(Charge_State_t next_state);
 
-extern Charge_State_t lv_charge_state;
+volatile extern Charge_State_t lv_charge_state;
 
 
 #endif

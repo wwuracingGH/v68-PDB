@@ -34,14 +34,71 @@
 #include "timers.h"
 #include "queue.h"
 #include "semphr.h"
- 
-void PDB_state_change(PDB_OP_STATE_t next_state, uint16_t new_shutdown) {
-    taskENTER_CRITICAL();
+typedef struct {
+    PDB_ParamSet ps;
+    CAN_Bus_t    bus;                       /* reply goes back on the bus it came in on */
+} param_msg_t;
+
+static QueueHandle_t param_queue;           /* CAN rx -> PDB_CTRL_Task, param_msg_t */
+static volatile uint32_t param_dropped;     /* queue was full */
+static SemaphoreHandle_t state_mutex;
+TaskHandle_t pdb_ctrl_task_handle;
+
+#define PARAM_QUEUE_LEN     8U
+
+/* Param change reply, PDB_ParamReveal. Param IDs are 15 bits, so bit 15 of the
+ * reply ID flags an error and setValue carries the code instead of a value. */
+#define PARAM_REVEAL_ERR        (0x8000U)
+#define PARAM_ERR_UNKNOWN_ID    (1U)
+#define PARAM_ERR_DAC           (2U)
+
+/**********************************************************************************
+ * PDB_state_change
+ * 
+ * Function:
+ **********************************************************************************/
+int PDB_state_change(PDB_OP_STATE_t next_state, uint16_t new_shutdown) {
+    /* If new shut down tap change the bit mask, bit 15 set = cleared */
     if (new_shutdown != NULL_SHUTDOWN) {
-        PDB_state.shutdown_state = new_shutdown;
+        if (new_shutdown & (1U << 15)) {
+            new_shutdown = new_shutdown & ~(1U << 15);
+            PDB_state.shutdown_state = ~(1 << new_shutdown) & PDB_state.shutdown_state;
+
+        } else {
+            PDB_state.shutdown_state = (1 << new_shutdown) | PDB_state.shutdown_state;
+        }
+        return 0;
     }
-    taskEXIT_CRITICAL();
+    PDB_OP_STATE_t prev = PDB_state.op_state;
+    //if ( (prev == PDB_STATE_RUNNING && next_state ==  || )
+    switch (next_state) {
+        case PDB_STATE_CH_SHUTDOWN:
+            PDB_CHANNEL_SHUTDOWN();
+            PDB_state.op_state = PDB_STATE_CH_SHUTDOWN;
+            break;
+        case PDB_STATE_INIT:
+            PDB_state.op_state = PDB_STATE_STARTUP;
+            PDB_STARTUP();
+            PDB_state.op_state = PDB_STATE_RUNNING;
+            break;
+        case PDB_STATE_IDLE:
+            // toggle ADC off and... hopefully never go here again 
+    }
+    return 0;
 }
+
+/**********************************************************************************
+ * control_init
+ * 
+ * Function:
+ **********************************************************************************/
+void control_init(void) {                   /* call from main.c before vTaskStartScheduler() */
+    param_queue = xQueueCreate(PARAM_QUEUE_LEN, sizeof(param_msg_t));
+    configASSERT(param_queue != NULL);
+}
+
+
+
 /**********************************************************************************
  * Shared_processCAN
  * 
@@ -49,10 +106,12 @@ void PDB_state_change(PDB_OP_STATE_t next_state, uint16_t new_shutdown) {
  **********************************************************************************/
 void Shared_processCAN(CAN_Message_t *msg) {
     switch (msg->id) {
-    case PDB_CANID_PARAM_CHANGE: {
-        PDB_ParamSet ps;
-        memcpy(&ps, msg->data, sizeof ps);
-        /* TODO: settings_set(ps.id, ps.setValue, ps.write); */
+    case PDB_CANID_PARAM_CHANGE: {          /* set + apply + reply in PDB_CTRL_Task */
+        param_msg_t m = { .bus = (CAN_Bus_t)msg->bus_id };
+        memcpy(&m.ps, msg->data, sizeof m.ps);
+        if (xQueueSend(param_queue, &m, 0) != pdTRUE) {
+            param_dropped++;
+        }
         break;
     }
     case PDB_CANID_PARAM_REQUEST: {
@@ -64,7 +123,6 @@ void Shared_processCAN(CAN_Message_t *msg) {
             break;                          /* unknown ID: no reply */
         }
         rv.setValue = val;                  /* via a local: setValue is in a packed struct */
-
         CAN_sendmessage(msg->bus_id == CAN1_BUS ? FDCAN1 : FDCAN2, /* selects bus */
                         PDB_CANID_PARAM_REVEAL, sizeof rv, (uint8_t *)&rv);
         break;
@@ -74,69 +132,139 @@ void Shared_processCAN(CAN_Message_t *msg) {
     }
 }
 
+/* Param ID groups, upper nibble of the ID (definitions/nodes/pdb.csv) */
+#define PARAM_TYPE_MASK     (0xF0U)
+#define PARAM_IDX_MASK      (0x0FU)
+#define DAC_CH_PARAM        (0x00U)     /* 0x00-0x05 CH1-CH6 limits */
+#define DELAY_PARAM         (0x10U)     /* 0x10-0x17 startup delays */
+#define CTRL_PARAM          (0x20U)     /* 0x20-0x28 controllable */
+#define LOG_PARAM           (0x30U)     /* 0x30-0x38 logged */
+#define LAMP_PARAM          (0x40U)     /* 0x40-0x47 lamp check */
+#define LV_PARAM            (0x50U)     /* 0x50 high, 0x51 low */
+#define PWM_PARAM           (0x60U)     /* 0x60 fan duty, 0x61 pump duty, 0x62 fan freq */
+#define ADC_PARAM           (0x70U)     /* 0x70 sample us, 0x71 oversample, 0x72 prescaler */
+#define DAC_RAIL_PARAM      (0x80U)     /* 0x80 12V, 0x81 5V limits */
+
+/* TODO: add commands for reset from CAN */
+// #define PDB_SHUTDOWN        (0x90U)
+// #define PDB_RESTART         (0xA0U)
+// #define PDB_ADC_RESTART
+
+/**********************************************************************************
+ * param_change
+ *
+ * Function:
+ *      Applies a param that settings_set() already wrote to pdb_settings. Only
+ *      settings that are read once at init need anything done here; the rest are
+ *      read where they're used.
+ *      
+ *
+ * Returns:
+ *      0 = ok, -1 = unknown ID, -2 = DAC write/read-back failed
+ **********************************************************************************/
+int param_change(PDB_ParamSet ps) {
+    const PDB_PARAMS_t *p = &pdb_settings.params;
+    uint16_t id = ps.id;
+
+    /* unknown id */
+    if (id > 0xFFU) {
+        return -1;
+    }
+
+    switch (id & PARAM_TYPE_MASK) {
+        case DAC_CH_PARAM:
+        case DAC_RAIL_PARAM:   /* rewrites all 8 limits, Would like individual ctrl though */
+            return (efuse_cur_ctrl() == 0U) ? 0 : -2;
+
+        case DELAY_PARAM:
+        case LAMP_PARAM:
+            return 0;                       /* only used by the startup sequence */
+
+        case CTRL_PARAM:
+        case LOG_PARAM:
+            return 0;                       /* read live */
+
+        case LV_PARAM:
+            lv_charge_init();               /* re-caches thresh_high/low */
+            return 0;
+
+        case PWM_PARAM:
+            switch (id & PARAM_IDX_MASK) {
+                case 0x0U: pwm_set_duty_fan((uint8_t)p->fan_pwm_duty);   return 0;
+                case 0x1U: pwm_set_duty_pump((uint8_t)p->pump_pwm_duty); return 0;
+                case 0x2U: return 0;        /* TODO: fan freq, no runtime setter yet, applies next boot */
+                default:   return -1;
+            }
+
+        case ADC_PARAM:
+            return 0;                       /* TODO: ADC re-init, applies next boot */
+
+        default:
+            return -1;
+    }
+}
+
+/**********************************************************************************
+ * param_reply
+ *
+ * Function:
+ *      Sends PDB_ParamReveal on the bus the change came in on.
+ **********************************************************************************/
+static void param_reply(CAN_Bus_t bus, uint16_t id, uint32_t value) {
+    PDB_ParamReveal rv = { .id = id };
+    rv.setValue = value;                    /* via a local: setValue is in a packed struct */
+    CAN_sendmessage(bus == CAN1_BUS ? FDCAN1 : FDCAN2,
+                    PDB_CANID_PARAM_REVEAL, sizeof rv, (uint8_t *)&rv);
+}
+
 /********************************** FreeRTOS Tasks ********************************/
 
 /**********************************************************************************
  * PDB_CTRL_Task
  *
  * Function:
- *      PDB state machine. Placeholder: highest priority task (PDB_CTRL_TASK_PRIO),
- *      so it must block every loop or nothing below it ever runs.
+ *      PDB state machine and system parameter controller.
+ *      
+ *      CanRxTask-> Shared_processCAN-> PDB_CTRL_Task-> param_change...
+ *      -> make the requested changes
+ *      
  **********************************************************************************/
 void PDB_CTRL_Task(void *params) {
     (void)params;
+    param_msg_t msg;
+
+    PDB_state_change(PDB_STATE_INIT, NULL_SHUTDOWN); /* start here */
 
     for (;;) {
-        /* TODO: state machine */
-        vTaskDelay(pdMS_TO_TICKS(10));
+        if (xQueueReceive(param_queue, &msg, portMAX_DELAY) == pdTRUE) {
+            uint16_t id = msg.ps.id;
+
+            /* Set RAM, unknown ID never reaches flash or hardware */
+            if (settings_set(id, msg.ps.setValue) != 0) {
+                param_reply(msg.bus, id | PARAM_REVEAL_ERR, PARAM_ERR_UNKNOWN_ID);
+                continue;
+            }
+            if (msg.ps.write) {
+                xTaskNotifyGive(flash_task_handle); /* wakes FLASH_Save_Task */
+            }
+
+            /* Execute Change */
+            int status = param_change(msg.ps);
+            if (status == -1) {
+                param_reply(msg.bus, id | PARAM_REVEAL_ERR, PARAM_ERR_UNKNOWN_ID);
+
+            } else if (status == -2) {
+                param_reply(msg.bus, id | PARAM_REVEAL_ERR, PARAM_ERR_DAC);
+
+            } else {
+                /* Echo what's in RAM, an out-of-range value was dropped so this shows the old one */
+                uint32_t val;
+                if (settings_get(id, &val) == 0) {
+                    param_reply(msg.bus, id, val);
+                }
+            }
+        }
     }
 }
 
-
-// void Shared_processCAN(CAN_Message_t* msg) {
-//     uint32_t tick = GetTick();
-//     if (msg->bus_id == CAN1_BUS) 
-//         car_state.last_can_timestamp1 = tick; 
-//     if (msg->bus_id == CAN2_BUS)
-//         car_state.last_can_timestamp2 = tick; 
-
-//     switch (msg->id) {
-//         case MC_CANID_HIGHSPEEDMESSAGE:
-//             memcpy_32((uint32_t*)&car_state.mc_hsmsg, msg->data, 2);
-//             car_state.mc_hsmsg_timestamp = tick;
-//             break;
-//         case DL_CANID_ACCEL:
-//             memcpy_32((uint32_t*)&car_state.dl_accel, msg->data, 2);
-//             car_state.dl_accel_timestamp = tick;
-//             break;
-//         case DL_CANID_WHEELSPEED:
-//             memcpy_32((uint32_t*)&car_state.dl_wheelspeed, msg->data, 2);
-//             car_state.dl_wheelspeed_timestamp = tick;
-//             break;
-//         case MC_CANID_FAULTCODES:
-//             memcpy_32((uint32_t*)&car_state.mc_faults, msg->data, 2);
-//             car_state.mc_faults_timestamp = tick;
-//             break;
-//         case MC_CANID_VOLTAGEINFO:
-//             memcpy_32((uint32_t*)&car_state.mc_vinfo, msg->data, 2);
-//             car_state.mc_vinfo_timestamp = tick;
-//             break;
-//         case MC_CANID_INTERNALSTATES:
-//             memcpy_32((uint32_t*)&car_state.mc_istates, msg->data, 2);
-//             car_state.mc_istates_timestamp = tick;
-//             break;
-//         /* TODO: Reprogram/Reveal */
-//         case VCU_CANID_PARAM_CHANGE:
-//         	VCU_ParamSet* ps = (VCU_ParamSet*)msg->data;
-//         	FLASH_storeVal(ps->id, ps->setValue, ps->write);
-//         	apps_mult = CTRL_getADCMultiplers(&car_params->adc_bounds);
-//         	break;
-//         case VCU_CANID_PARAM_REQUEST:
-//         	VCU_ParamReq* rq = (VCU_ParamReq*)msg->data;
-//         	VCU_ParamReveal rv = { FLASH_getVal(rq->id), rq->id };
-//         	CAN_sendmessage(msg->bus_id ? DATA_CAN : CTRL_CAN, VCU_CANID_PARAM_REVEAL, 6, (uint8_t*)&rv);
-//             break;
-//         default:
-//             break;
-//     }
 

@@ -65,7 +65,7 @@ void main(){
     sys_clk_init();     /* 250 MHz first. HAL_Init sizes the HAL tick from the clocks it sees */
     delay_init();
     HAL_Init();
-    settings_load();  /* before anything reads pdb_rt */
+    settings_load();
     adc_init();
     channel_ctrl_init();
     logging_gpio_init();
@@ -73,6 +73,7 @@ void main(){
     adr_led_init();
     uart_init();
     CAN_init();
+    control_init();     /* param_queue, before the CAN rx tasks can use it */
     //adc1_start();
     //adc2_start();
 
@@ -111,6 +112,13 @@ void main(){
                 NULL,
                 PDB_CTRL_TASK_PRIO,
                 NULL);
+    xTaskCreate(FLASH_Save_Task, "flash_save_task",
+                FLASH_SAVE_TASK_STACK,
+                NULL,
+                FLASH_SAVE_TASK_PRIO ,
+                &flash_task_handle);
+
+
     // xTaskCreate(CAN_txTask,"can1_tx");
     // xTaskCreate(CAN_txTask,"can2_tx");
     lamp_check_timer = xTimerCreate("lamp_check",

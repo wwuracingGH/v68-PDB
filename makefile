@@ -10,6 +10,7 @@ LDSCRIPT  = STM32H533xx_FLASH.ld
 FREERTOS      = Drivers/FreeRTOS-Kernel
 FREERTOS_PORT = $(FREERTOS)/portable/GCC/ARM_CM33_NTZ/non_secure
 HAL           = Drivers/STM32H5xx_HAL_Driver
+DEFS          = definitions
 
 # STM32CubeH5 V1.7.0 HAL, copied from CubeMX's generated MX/Drivers. Modules are switched on in
 # Core/Inc/stm32h5xx_hal_conf.h (CubeMX generated). Builds every driver file in the folder
@@ -36,6 +37,8 @@ INCLUDES = \
 	-IDrivers/CMSIS/Core/Include \
 	-IDrivers/CMSIS/Device/ST/STM32H5/Include \
 	-IDrivers/printf \
+	-I$(DEFS) \
+	-I$(DEFS)/outputs \
 	-I$(FREERTOS)/include \
 	-I$(FREERTOS_PORT) \
 	-I$(HAL)/Inc \

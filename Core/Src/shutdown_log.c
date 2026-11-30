@@ -62,9 +62,8 @@ static IRQn_Type exti_irq(uint16_t pin) {
  *
  * Function:
  *      Sets every shutdown signal as an input with an interrupt on both edges.
- *      Rising = shutdown triggered, falling = cleared. Edges only: a tap already
- *      high at boot is not queued, check it with shutdown_read().
- *      Creates the event queue first so it exists before any edge can fire.
+ *      Rising = shutdown, falling = cleared.
+ *      Problem only looks at edges so if something is already high, possible bug.
  **********************************************************************************/
 void logging_gpio_init(void) {
     /* Make the Queue for holding shutdown logs */
@@ -95,6 +94,23 @@ void logging_gpio_init(void) {
 
 void HAL_GPIO_EXTI_Rising_Callback(uint16_t GPIO_Pin)  { exti_edge(GPIO_Pin, 1U); }  /* shutdown */
 void HAL_GPIO_EXTI_Falling_Callback(uint16_t GPIO_Pin) { exti_edge(GPIO_Pin, 0U); }  /* cleared  */
+
+/**********************************************************************************
+ * exti_edge
+ *
+ * Function:
+ *      Find out which tap triggered and its characteristics.
+ **********************************************************************************/
+void exti_edge(uint16_t pin, uint8_t active) {
+    for (uint32_t i = 0; i < SHUTDOWN_NUM; i++) {
+        /* Look for the matching pin */
+        if (shutdown_pins[i].pin == pin) {
+            shutdown_changed((shutdown_t)i, active);
+            /* TODO: add state change here */
+            return;
+        }
+    }
+}
 
 /**********************************************************************************
  * shutdown_read
@@ -159,23 +175,7 @@ bool shutdown_get_event(shutdown_event_t *e, TickType_t wait) {
 uint32_t shutdown_dropped(void) {
     return shutdown_drops;
 }
-
-/**********************************************************************************
- * exti_edge
- *
- * Function:
- *      Find out which tap triggered and its characteristics.
- **********************************************************************************/
-void exti_edge(uint16_t pin, uint8_t active) {
-    for (uint32_t s = 0; s < SHUTDOWN_NUM; s++) {
-        if (shutdown_pins[s].pin == pin) {
-            shutdown_changed((shutdown_t)s, active);
-            /* TODO if a certain shutdown occurs shutdown PDB channels? */
-            return;
-        }
-    }
-}
-
+\
 /********************************** FreeRTOS Tasks ********************************/
 
 void Shutdown_Log_Task(void* params) {

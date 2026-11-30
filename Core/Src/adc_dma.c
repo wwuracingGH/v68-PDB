@@ -15,6 +15,7 @@
 #include "stm32h533xx.h"
 #include "sys_params.h"
 #include "control.h"
+#include "lv_charge.h"
 #include "delay.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -24,9 +25,6 @@
 
 #define ADC_VREG_DELAY_US 20UL  /* Must delay after waking from deep power-down 20us */
 #define ADC1_GPDMA_REQ    0U
-#ifndef LV_CHARGE_PRIO
-#define LV_CHARGE_PRIO    6U
-#endif
 
 /* Scan order: index = rank-1 = slot in adc_buf. Single source of truth for SQR + adc_read */
 static const uint8_t adc_rank[ADC_NUM_CH] = {
@@ -301,15 +299,20 @@ void adc2_awd_disarm(void) {
     ADC2->ISR  = ADC_ISR_AWD1;
 }
 
+/**********************************************************************************
+ * ADC2_IRQHandler
+ *
+ * Function:
+ *      When triggered do disarm awd and wake the lv_charge_task
+ **********************************************************************************/
 void ADC2_IRQHandler(void) {
-    if (PDB_state.op_state == PDB_STATE_CHARGING) {
-        //turn off channel with Charge
-        PDB_state.op_state = PDB_STATE_IDLE;
-        //TODO where do you go from here?
-        return;
-    }
     BaseType_t woken = pdFALSE;
     adc2_awd_disarm();
+    if (lv_charge_state == charging) {
+        switch_lv_charge_state(idle);
+        adc2_awd_arm();
+        return;                             /* flag already cleared by disarm */
+    }
     xTaskNotifyFromISR(lv_charge_task_handle, adc2_read(), eSetValueWithOverwrite, &woken);
     portYIELD_FROM_ISR(woken);
 }
@@ -336,6 +339,9 @@ uint16_t adc_read(adc_channel_t channel) {
  *      Latest 12-bit sample for a channel (0-4095), or 0 if channel isn't in the scan.
  **********************************************************************************/
 void Current_Log_Task(void *params) {
+    for (;;) {
+        
+    }
     
     
 }

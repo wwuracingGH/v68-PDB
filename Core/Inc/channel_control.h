@@ -47,6 +47,7 @@ uint8_t channel_ctrl_init(void);
 uint8_t efuse_cur_ctrl(void);
 void PDB_CHANNEL_CTRL_REQ(PDB_CTRL_t ctrl, uint8_t val);
 void PDB_CHANNEL_SHUTDOWN(void);
+void PDB_STARTUP(void);
 void lamp_check_on(void);
 void lamp_check_off(void);
 
