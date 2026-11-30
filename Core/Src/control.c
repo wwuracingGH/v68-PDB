@@ -24,6 +24,7 @@
 #include "channel_control.h"
 #include "control.h"
 #include "can.h"
+#include "hw_test.h"
 
 #include "FreeRTOS.h"
 #include "task.h"
@@ -131,6 +132,11 @@ void Shared_processCAN(CAN_Message_t *msg) {
                         PDB_CANID_PARAM_REVEAL, sizeof rv, (uint8_t *)&rv);
         break;
     }
+#ifdef HW_TEST
+    case HWT_CANID_CMD:
+        hw_test_can_rx(msg);
+        break;
+#endif
     default:
         break;      /* garbage */
     }
@@ -237,7 +243,9 @@ void PDB_CTRL_Task(void *params) {
     (void)params;
     param_msg_t msg;
 
+#ifndef HW_TEST
     PDB_state_change(PDB_STATE_INIT, NULL_SHUTDOWN); /* start here */
+#endif  /* HW_TEST: channels stay off until the bench turns them on (hw_test.c) */
 
     for (;;) {
         if (xQueueReceive(param_queue, &msg, portMAX_DELAY) == pdTRUE) {

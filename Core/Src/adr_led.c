@@ -193,6 +193,11 @@ void adr_led_update(void) {
     HAL_SPI_Transmit_DMA(&hspi3, tx_buf, sizeof(tx_buf));
 }
 
+/* 1 = a frame is still going out, adr_led_update() would skip */
+uint8_t adr_led_busy(void) {
+    return HAL_SPI_GetState(&hspi3) != HAL_SPI_STATE_READY;
+}
+
 /* Handlers */
 void GPDMA1_Channel1_IRQHandler(void) {
     HAL_DMA_IRQHandler(&hdma_spi3_tx);

@@ -43,6 +43,7 @@
 #include "adc_dma.h"
 #include "adr_led.h"
 #include "uart.h"
+#include "hw_test.h"
 
 #include "FreeRTOS.h"
 #include "task.h"
@@ -118,6 +119,14 @@ int main(){
                 FLASH_SAVE_TASK_PRIO ,
                 &flash_task_handle);
 
+#ifdef HW_TEST
+    hw_test_init();
+    xTaskCreate(HW_Test_Task, "hw_test",
+                HW_TEST_TASK_STACK,
+                NULL,
+                HW_TEST_TASK_PRIO,
+                NULL);
+#endif
 
     // xTaskCreate(CAN_txTask,"can1_tx");
     // xTaskCreate(CAN_txTask,"can2_tx");

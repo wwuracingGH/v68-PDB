@@ -25,5 +25,6 @@ void adr_led_set(uint8_t idx, uint8_t r, uint8_t g, uint8_t b);
 void adr_led_set_all(uint8_t r, uint8_t g, uint8_t b);
 void adr_led_clear(void);
 void adr_led_update(void);
+uint8_t adr_led_busy(void);
 
 #endif

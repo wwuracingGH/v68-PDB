@@ -50,6 +50,13 @@ ASFLAGS = $(MCU) -g3 -x assembler-with-cpp
 LDFLAGS = $(MCU) -T$(LDSCRIPT) --specs=nano.specs --specs=nosys.specs \
           -Wl,--gc-sections -Wl,-Map=$(BUILD_DIR)/$(TARGET).map -Wl,--print-memory-usage
 
+# Bench bring-up build: `make hwtest` builds and flashes it, `make HW_TEST=1` only builds it
+# (see HW_TEST.md). Own build folder so its objects never mix with the normal build
+ifeq ($(HW_TEST),1)
+BUILD_DIR = build_hwtest
+CFLAGS   += -DHW_TEST
+endif
+
 OBJECTS = $(addprefix $(BUILD_DIR)/,$(C_SOURCES:.c=.o) $(ASM_SOURCES:.s=.o))
 
 # ST's HAL trips -Wextra on unused params/vars. Quiet it for HAL objects only, our code keeps full warnings
@@ -70,11 +77,24 @@ $(BUILD_DIR)/$(TARGET).elf: $(OBJECTS)
 	$(SIZE) $@
 
 clean:
-	rm -rf $(BUILD_DIR)
+	rm -rf build build_hwtest
 
 program: $(BUILD_DIR)/$(TARGET).elf
 	openocd -f interface/stlink.cfg -f target/stm32h5x.cfg -c "program $< verify reset exit"
 
+# Flash over SWD (ST-Link) with STM32CubeProgrammer: from PATH, else the copy inside STM32CubeIDE.
+# Override with CUBEPROG=/path/to/STM32_Programmer_CLI
+CUBEPROG ?= $(firstword $(shell command -v STM32_Programmer_CLI 2>/dev/null) \
+              $(wildcard /opt/st/stm32cubeide_*/plugins/*cubeprogrammer*/tools/bin/STM32_Programmer_CLI))
+
+flash: $(BUILD_DIR)/$(TARGET).elf
+	$(if $(CUBEPROG),,$(error STM32_Programmer_CLI not found, install STM32CubeIDE or set CUBEPROG=))
+	$(CUBEPROG) -c port=SWD -w $< -v -rst
+
+# Bench test firmware (HW_TEST.md): build it and flash it
+hwtest:
+	$(MAKE) HW_TEST=1 flash
+
 -include $(OBJECTS:.o=.d)
 
-.PHONY: all clean program
+.PHONY: all clean program flash hwtest

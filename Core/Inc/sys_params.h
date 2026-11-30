@@ -73,18 +73,16 @@ typedef enum {
 #define BUS_MV_PER_COUNT        (ADC_MV_PER_COUNT * BUS_VDIV)
 
 /******************************** DAC (DAC53608) ******************************************/
-/* DAC53608 outputs. CH1-CH6 use the same index as PDB_Channel_t (PDB_CH1 = 0 ...) */
-/* ADC*/
+/* DAC53608 current limits. The pin behind each one is dac_vout_map[] in channel_control.c */
 typedef enum {
     PDB_DAC_12VOUT,         /* VOUTA */
     PDB_DAC_5AVOUT,         /* VOUTB */
     PDB_DAC_CH1,            /* VOUTC */
-    PDB_DAC_CH2,             /* VOUTD */
-    PDB_DAC_CH3,             /* VOUTE */
-    PDB_DAC_CH4,             /* VOUTF */
-    PDB_DAC_CH5,             /* VOUTG */
-    PDB_DAC_CH6             /* VOUTH */
-
+    PDB_DAC_CH2,            /* VOUTD */
+    PDB_DAC_CH3,            /* VOUTE */
+    PDB_DAC_CH4,            /* VOUTF */
+    PDB_DAC_CH5,            /* VOUTH, Rev A swap */
+    PDB_DAC_CH6             /* VOUTG, Rev A swap */
 } PDB_DAC_t;
 
 #define DAC_NUM_CH          8U

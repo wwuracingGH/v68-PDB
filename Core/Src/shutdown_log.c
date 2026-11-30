@@ -65,8 +65,8 @@ static IRQn_Type exti_irq(uint16_t pin) {
  *
  * Function:
  *      Sets every shutdown signal as an input with an interrupt on both edges.
- *      Rising = shutdown, falling = cleared.
- *      Problem only looks at edges so if something is already high, possible bug.
+ *      Rising = shutdown, falling = cleared. Shutdown_Log_Task seeds the state from
+ *      the pin levels, so a tap that's already high at boot is counted.
  **********************************************************************************/
 void logging_gpio_init(void) {
     /* Make the Queue for holding shutdown logs */
@@ -190,6 +190,15 @@ uint32_t shutdown_dropped(void) {
 void Shutdown_Log_Task(void* params) {
     (void)params;
     shutdown_event_t e;
+
+    /* Edges only report changes, so start from the levels already on the pins. Edges
+     * queued since logging_gpio_init() replay on top and the last one wins */
+    for (uint32_t s = 0; s < SHUTDOWN_NUM; s++) {
+        if (shutdown_read((shutdown_t)s)) {
+            PDB_state.shutdown_state |= (uint16_t)(1U << s);
+        }
+    }
+
     for (;;) {
         if (xQueueReceive(shutdown_queue, &e, portMAX_DELAY) == pdTRUE) {
             /* Running bitmap of open taps, this task is its only writer */

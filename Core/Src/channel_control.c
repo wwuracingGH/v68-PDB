@@ -56,15 +56,8 @@ static const ch_pin_t ctrl_pins[PDB_NUM_CTRL] = {
 #define DAC_CMD_DEVICE_CONFIG   0x01U   /* power down bits, resets to 0x00FF (all channels off) */
 #define DAC_CMD_STATUS_TRIGGER  0x02U   /* device ID (read) + soft reset (write), resets to 0x0300 */
 #define DAC_CMD_BRDCAST         0x03U   /* write one code to every channel */
-#define DAC_CMD_DACA_12VOUT     0x08U
-#define DAC_CMD_DACB_5VOUT      0x09U
-#define DAC_CMD_DACC_CH1        0x0AU
-#define DAC_CMD_DACD_CH2        0x0BU
-#define DAC_CMD_DACE_CH3        0x0CU
-#define DAC_CMD_DACF_CH4        0x0DU
-#define DAC_CMD_DACG_CH5        0x0EU
-#define DAC_CMD_DACH_CH6        0x0FU
-#define DAC_CMD_DAC_DATA(ch)    (DAC_CMD_DACA_12VOUT + (ch))  /* ch 0-7 = VOUTA-VOUTH */
+#define DAC_CMD_DACA_DATA       0x08U   /* DACA_DATA-DACH_DATA are 0x08-0x0F */
+#define DAC_CMD_DAC_DATA(vout)  (DAC_CMD_DACA_DATA + (vout))  /* vout 0-7 = VOUTA-VOUTH */
 
 /* DEVICE_CONFIG bits */
 #define DAC_CFG_PDN(ch)         (1U << (ch))    /* 1 = channel ch (0-7) powered down, 10k to AGND */
@@ -93,16 +86,19 @@ static const ch_pin_t ctrl_pins[PDB_NUM_CTRL] = {
 /* One DAC on I2C1 */
 static const uint8_t dac_addr = DAC_ADDR_A0_AGND;   /* 1001 000, A0 to AGND per schematic */
 
-/* Data register for each DAC output, indexed by PDB_DAC_t */
-static const uint8_t dac_ch_reg[PDB_NUM_DAC] = {
-    [PDB_DAC_CH1]    = DAC_CMD_DACC_CH1,
-    [PDB_DAC_CH2]    = DAC_CMD_DACD_CH2,
-    [PDB_DAC_CH3]    = DAC_CMD_DACE_CH3,
-    [PDB_DAC_CH4]    = DAC_CMD_DACF_CH4,
-    [PDB_DAC_CH5]    = DAC_CMD_DACG_CH5,
-    [PDB_DAC_CH6]    = DAC_CMD_DACH_CH6,
-    [PDB_DAC_12VOUT] = DAC_CMD_DACA_12VOUT,
-    [PDB_DAC_5AVOUT] = DAC_CMD_DACB_5VOUT,
+/* DAC53608 pin (0-7 = VOUTA-VOUTH) that drives each limit, indexed by PDB_DAC_t.
+ * Picks both the data register and the DEVICE_CONFIG power-down bit.
+ * Rev A board: VOUTG and VOUTH are swapped in the layout, VOUTH goes to CH5's
+ * ILIM and VOUTG to CH6's. Put CH5 = 6 / CH6 = 7 back on a board that fixes it. */
+static const uint8_t dac_vout_map[PDB_NUM_DAC] = {
+    [PDB_DAC_12VOUT] = 0,   /* VOUTA */
+    [PDB_DAC_5AVOUT] = 1,   /* VOUTB */
+    [PDB_DAC_CH1]    = 2,   /* VOUTC */
+    [PDB_DAC_CH2]    = 3,   /* VOUTD */
+    [PDB_DAC_CH3]    = 4,   /* VOUTE */
+    [PDB_DAC_CH4]    = 5,   /* VOUTF */
+    [PDB_DAC_CH5]    = 7,   /* VOUTH, Rev A swap */
+    [PDB_DAC_CH6]    = 6,   /* VOUTG, Rev A swap */
 };
 
 /* END DAC Commands */
@@ -111,6 +107,12 @@ static const uint8_t dac_ch_reg[PDB_NUM_DAC] = {
 #define DAC_PWRUP_MS    5U      /* DAC53608: wait 5 ms after VDD before I2C */
 
 I2C_HandleTypeDef hi2c1;
+
+/* I2C1 is shared by PDB_CTRL_Task (param changes) and the bench test task. NULL until
+ * the end of channel_ctrl_init(), the init-time writes run before any task exists */
+static SemaphoreHandle_t dac_mutex;
+static void dac_lock(void)   { if (dac_mutex != NULL) xSemaphoreTake(dac_mutex, portMAX_DELAY); }
+static void dac_unlock(void) { if (dac_mutex != NULL) xSemaphoreGive(dac_mutex); }
 
 static HAL_StatusTypeDef dac_write(uint8_t reg, uint16_t val);
 static HAL_StatusTypeDef dac_read(uint8_t reg, uint16_t *val);
@@ -241,7 +243,13 @@ uint8_t channel_ctrl_init() {
     MX_I2C1_Init();             /* Set up I2C */
     ch_gpio_init();             /* Configure the GPIO for CTRL, all off */
     delay_ms(DAC_PWRUP_MS);     /* DAC power-up time just in case */
-    return efuse_cur_ctrl();
+    uint8_t status = efuse_cur_ctrl();
+
+    /* Mutex only after the I2C traffic: the first FreeRTOS call masks interrupts until
+     * the scheduler starts, which stops the HAL tick the I2C timeouts count on */
+    dac_mutex = xSemaphoreCreateMutex();
+    configASSERT(dac_mutex != NULL);
+    return status;
 }
 
 /**********************************************************************************
@@ -342,36 +350,114 @@ void PDB_CHANNEL_SHUTDOWN() {
  * efuse_cur_ctrl
  *
  * Function:
- *      Writes every current limit from pdb_rt.limit[] (DAC codes, indexed by
- *      PDB_DAC_t) and reads each one back. Outputs that check out are powered up,
- *      failed ones stay powered down (10k to AGND, same as code 0 = highest limit,
- *      which is also what a failed write would leave). Call again after a limit
- *      changes. Blocking I2C: init or a task only, never an ISR.
+ *      Writes every current limit from pdb_settings.params.limit[] (DAC codes, indexed
+ *      by PDB_DAC_t) to its pin from dac_vout_map[] and reads each one back. Outputs
+ *      that check out are powered up, failed ones stay powered down (10k to AGND,
+ *      same as code 0 = highest limit, which is also what a failed write would leave).
+ *      Call again after a limit changes. Blocking I2C: init or a task only, never an ISR.
  *
  * Returns:
  *      Bitmask of outputs that failed, bit n = PDB_DAC_t n (bit 0 = 12V, bit 2 = CH1).
  *      0xFF = DAC not responding. 0 = SUCCESS
  **********************************************************************************/
 uint8_t efuse_cur_ctrl(void) {
-    uint8_t status = 0;
+    uint8_t  status = 0;        /* bit n = PDB_DAC_t n failed */
+    uint16_t pdn    = 0;        /* bit n = VOUTn stays powered down */
 
+    dac_lock();
     for (uint32_t i = 0; i < PDB_NUM_DAC; i++) {
+        uint8_t  reg         = DAC_CMD_DAC_DATA(dac_vout_map[i]);
         uint16_t desired_cur = DAC_DATA(pdb_settings.params.limit[i]);
         uint16_t actual_cur  = 0;
 
-        if (dac_write(dac_ch_reg[i], desired_cur) != HAL_OK ||
-            dac_read(dac_ch_reg[i], &actual_cur)  != HAL_OK ||
+        if (dac_write(reg, desired_cur) != HAL_OK ||
+            dac_read(reg, &actual_cur)  != HAL_OK ||
             (actual_cur & DAC_DATA_Msk) != desired_cur) {
             status |= (uint8_t)(1U << i);
+            pdn    |= (uint16_t)(1U << dac_vout_map[i]);
         }
     }
+    HAL_StatusTypeDef st = dac_write(DAC_CMD_DEVICE_CONFIG, pdn);
+    dac_unlock();
 
-    /* PDN bit n = 1 keeps VOUTn powered down, PDB_DAC_t n = VOUTn, so status is the mask */
-    if (dac_write(DAC_CMD_DEVICE_CONFIG, (uint16_t)status) != HAL_OK) {
-        return 0xFFU;
+    return (st == HAL_OK) ? status : 0xFFU;
+}
+
+/**********************************************************************************
+ * dac_vout
+ * dac_probe
+ * dac_read_reg
+ * dac_set_vout
+ *
+ * Function:
+ *      Raw DAC53608 access for bench bring-up (hw_test.c), all take the DAC mutex.
+ *      dac_vout:     pin (0-7 = VOUTA-VOUTH) behind a PDB_DAC_t limit
+ *      dac_probe:    1 = something ACKs at the DAC's I2C address
+ *      dac_read_reg: one raw 16-bit register (0x01 config, 0x02 status/ID, 0x08-0x0F data)
+ *      dac_set_vout: code to one pin, bypassing dac_vout_map and pdb_settings, read
+ *                    back and powered up. efuse_cur_ctrl() puts the real limits back.
+ *
+ * Returns:
+ *      dac_read_reg / dac_set_vout: 0 = ok, -1 = bad args, -2 = I2C failed,
+ *      -3 = read-back didn't match (dac_set_vout, *readback holds what came back)
+ **********************************************************************************/
+uint8_t dac_vout(PDB_DAC_t ch) {
+    return ((uint32_t)ch < PDB_NUM_DAC) ? dac_vout_map[ch] : 0xFFU;
+}
+
+/* *other: when the DAC is silent, the first 7-bit address that ACKs (wrong A0 strap?),
+ * 0 = nothing on the bus, 0xFF = bus stuck (SDA/SCL held low, missing pull-ups) */
+uint8_t dac_probe(uint8_t *other) {
+    dac_lock();
+    uint8_t ok = HAL_I2C_IsDeviceReady(&hi2c1, (uint16_t)(dac_addr << 1), 2, I2C_TIMEOUT_MS) == HAL_OK;
+    *other = 0;
+    for (uint8_t a = 0x08U; !ok && a < 0x78U; a++) {
+        HAL_StatusTypeDef st = HAL_I2C_IsDeviceReady(&hi2c1, (uint16_t)(a << 1), 1, 2);
+        if (st == HAL_OK)   { *other = a;     break; }
+        if (st == HAL_BUSY) { *other = 0xFFU; break; }
     }
-    return status;
-    
+    dac_unlock();
+    return ok;
+}
+
+int dac_read_reg(uint8_t reg, uint16_t *val) {
+    dac_lock();
+    HAL_StatusTypeDef st = dac_read(reg, val);
+    dac_unlock();
+    return (st == HAL_OK) ? 0 : -2;
+}
+
+/* 1 = STATUS/TRIGGER holds the DAC53608 device ID. *status = the raw register */
+uint8_t dac_check_id(uint16_t *status) {
+    if (dac_read_reg(DAC_CMD_STATUS_TRIGGER, status) != 0) {
+        return 0;
+    }
+    return ((*status & DAC_DEVICE_ID_Msk) >> DAC_DEVICE_ID_Pos) == DAC_DEVICE_ID_53608;
+}
+
+int dac_set_vout(uint8_t vout, uint16_t code, uint16_t *readback) {
+    if (vout >= PDB_NUM_DAC || code > DAC_DATA_MAX) {
+        return -1;
+    }
+    uint8_t  reg = DAC_CMD_DAC_DATA(vout);
+    uint16_t got = 0, cfg = 0;
+    int      rc  = 0;
+
+    dac_lock();
+    if (dac_write(reg, DAC_DATA(code)) != HAL_OK || dac_read(reg, &got) != HAL_OK) {
+        rc = -2;
+    } else if (dac_read(DAC_CMD_DEVICE_CONFIG, &cfg) != HAL_OK
+            || dac_write(DAC_CMD_DEVICE_CONFIG, (uint16_t)(cfg & ~DAC_CFG_PDN(vout))) != HAL_OK) {
+        rc = -2;
+    } else if ((got & DAC_DATA_Msk) != DAC_DATA(code)) {
+        rc = -3;
+    }
+    dac_unlock();
+
+    if (readback != NULL) {
+        *readback = (uint16_t)((got & DAC_DATA_Msk) >> DAC_DATA_Pos);
+    }
+    return rc;
 }
 
 /**********************************************************************************

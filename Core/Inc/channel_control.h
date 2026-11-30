@@ -45,6 +45,14 @@ extern TimerHandle_t lamp_check_timer;
 
 uint8_t channel_ctrl_init(void);
 uint8_t efuse_cur_ctrl(void);
+
+/* Raw DAC53608 access for bench bring-up, see channel_control.c */
+#define DAC_REG_DEVICE_CONFIG   0x01U   /* bit n = VOUTn powered down */
+uint8_t dac_vout(PDB_DAC_t ch);         /* pin 0-7 = VOUTA-VOUTH behind a limit */
+uint8_t dac_probe(uint8_t *other);
+uint8_t dac_check_id(uint16_t *status);
+int     dac_read_reg(uint8_t reg, uint16_t *val);
+int     dac_set_vout(uint8_t vout, uint16_t code, uint16_t *readback);
 void PDB_CHANNEL_CTRL_REQ(PDB_CTRL_t ctrl, uint8_t val);
 uint8_t PDB_channel_states(void);   /* bit n = CH(n+1) on */
 void PDB_CHANNEL_SHUTDOWN(void);
