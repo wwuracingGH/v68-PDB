@@ -19,12 +19,20 @@
 #include "delay.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include <string.h>
+#include "can.h"                /* CAN_sendmessage */
+#include "canDefinitions.h"     /* PDB_LowChannels, PDB_HighChannels, PDB_Status */
+#include "flash.h"              /* pdb_settings.params.logged[] */
+#include "channel_control.h"    /* PDB_channel_states */
 #include "timers.h"
 #include "queue.h"
 #include "semphr.h"
 
 #define ADC_VREG_DELAY_US 20UL  /* Must delay after waking from deep power-down 20us */
 #define ADC1_GPDMA_REQ    0U
+
+#define CUR_LOG_SAMPLE_MS   10U      /* loop period */
+#define CUR_LOG_DECIMATE    10U     /* samples averaged per CAN send */
 
 /* Scan order: index = rank-1 = slot in adc_buf. Single source of truth for SQR + adc_read */
 static const uint8_t adc_rank[ADC_NUM_CH] = {
@@ -330,18 +338,105 @@ uint16_t adc_read(adc_channel_t channel) {
     return 0;
 }
 
-/********************************** FreeRTOS Tasks ********************************/
-
 /**********************************************************************************
- * CH_Cur_Log_Task
+ * adc_snapshot
  *
  * Function:
- *      Latest 12-bit sample for a channel (0-4095), or 0 if channel isn't in the scan.
+ *      Copy of the latest scan. adc_rank order = PDB_Channel_t, so out[PDB_CH1] is CH1.
+ **********************************************************************************/
+_Static_assert(ADC_NUM_CH == PDB_NUM_CHANNELS, "adc_rank must stay in PDB_Channel_t order");
+
+void adc_snapshot(uint16_t out[ADC_NUM_CH]) {
+    for (uint32_t i = 0; i < ADC_NUM_CH; i++) out[i] = adc_buf[i];
+}
+
+/********************************** FreeRTOS Tasks ********************************/
+
+/* Counts -> mA for every current channel (all but BUS_VOLT), see sys_params.h */
+static const float cur_ma_per_count[PDB_BUS_VOLT] = {
+    [PDB_CH1]             = EFUSE_MA_PER_COUNT(R_IMON_CH1_OHM),
+    [PDB_CH2 ... PDB_CH6] = EFUSE_MA_PER_COUNT(R_IMON_CH2_6_OHM),
+    [PDB_CH7]             = INA240_MA_PER_COUNT,
+    [PDB_CH8]             = INA240_MA_PER_COUNT,
+    [PDB_BUS_CUR]         = INA240_MA_PER_COUNT,
+};
+
+/* Count reading at 0 A. Only the bus sensor is offset (bidirectional) */
+static const float cur_zero_counts[PDB_BUS_VOLT] = {
+    [PDB_BUS_CUR] = INA240_BUS_REF_COUNTS,
+};
+
+/* Round and clamp to fit an int16 CAN field */
+static int16_t to_i16(float x) {
+    if (x >  32767.0f) return  32767;
+    if (x < -32768.0f) return -32768;
+    return (int16_t)(x >= 0.0f ? x + 0.5f : x - 0.5f);
+}
+
+/**********************************************************************************
+ * Current_Log_Task
+ *
+ * Function:
+ *      Samples adc_buf every 10 ms, averages CUR_LOG_DECIMATE samples, then sends
+ *      PD_LowChannels (CH1-4), PD_HighChannels (CH5-8) and PD_Status on CAN2.
+ *      CH1-CH8 send 0 when logged[] is off for them. Bus V/I are always sent.
+ *      0x300 PD_Status:
+ *      	bus voltage (0.1 V),bus current (0.1 A), shutdown byte, 
+ *          charging flag, which channels are ON
+ *      BO_ 768 PD_Status: 7 PDB
+    *      SG_ PD_LV_System_Voltage : 0|16@1- (0.1,0) [0|0] "voltage:V" Vector__XXX
+    *      SG_ PD_LV_System_Current : 16|16@1- (0.1,0) [0|0] "current:C" Vector__XXX
+    *      SG_ PD_Shutdown_Status : 32|8@1+ (1,0) [0|0] "" Vector__XXX
+    *      SG_ PD_Charging_Status : 40|8@1+ (1,0) [0|0] "" Vector__XXX
+    *      SG_ PD_Channel_Status : 48|8@1+ (1,0) [0|0] "" Vector__XXX
  **********************************************************************************/
 void Current_Log_Task(void *params) {
+    (void)params;
+    TickType_t last = xTaskGetTickCount();
+    uint32_t sum[PDB_NUM_CHANNELS] = {0};
+    uint16_t snap[PDB_NUM_CHANNELS];
+    float    mA[PDB_BUS_VOLT];
+    uint8_t  n = 0;
+
     for (;;) {
-        
+        vTaskDelayUntil(&last, pdMS_TO_TICKS(CUR_LOG_SAMPLE_MS));
+        adc_snapshot(snap);
+        for (uint32_t i = 0; i < PDB_NUM_CHANNELS; i++) sum[i] += snap[i];
+
+        /* If we are still summing then skip the rest */
+        if (++n < CUR_LOG_DECIMATE) continue;
+
+        /* Average out the samples to mA */
+        for (uint32_t i = 0; i < PDB_BUS_VOLT; i++) {
+            float avg = (float)sum[i] / (float)CUR_LOG_DECIMATE;
+            mA[i] = (avg - cur_zero_counts[i]) * cur_ma_per_count[i];
+            if (i <= PDB_CH8 && !pdb_settings.params.logged[i]) mA[i] = 0.0f;
+        }
+        float bus_mV = (float)sum[PDB_BUS_VOLT] / (float)CUR_LOG_DECIMATE * BUS_MV_PER_COUNT;
+
+        /* CAN structs */
+        PDB_LowChannels lo = {          /* 0.001 A */
+            .ch1 = to_i16(mA[PDB_CH1]), .ch2 = to_i16(mA[PDB_CH2]),
+            .ch3 = to_i16(mA[PDB_CH3]), .ch4 = to_i16(mA[PDB_CH4]),
+        };
+
+        PDB_HighChannels hi = {         /* 0.001 A */
+            .ch5 = to_i16(mA[PDB_CH5]), .ch6 = to_i16(mA[PDB_CH6]),
+            .ch7 = to_i16(mA[PDB_CH7]), .ch8 = to_i16(mA[PDB_CH8]),
+        };
+
+        PDB_Status st = {
+            .lv_voltage = to_i16(bus_mV / 100.0f),              /* 0.1 V */
+            .lv_current = to_i16(mA[PDB_BUS_CUR] / 100.0f),     /* 0.1 A */
+            .shutdown   = (uint8_t)PDB_state.shutdown_state,
+            .charging   = PDB_state.charging,
+            .channels   = PDB_channel_states(),
+        };
+        CAN_sendmessage(FDCAN2, PDB_CANID_LOW_CHANNELS,  sizeof lo, (uint8_t *)&lo);
+        CAN_sendmessage(FDCAN2, PDB_CANID_HIGH_CHANNELS, sizeof hi, (uint8_t *)&hi);
+        CAN_sendmessage(FDCAN2, PDB_CANID_STATUS,        sizeof st, (uint8_t *)&st);
+
+        memset(sum, 0, sizeof sum);
+        n = 0;
     }
-    
-    
 }

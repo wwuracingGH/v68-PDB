@@ -41,11 +41,14 @@ void switch_lv_charge_state(Charge_State_t next_state) {
             lv_charge_off();
             adc2_awd_set(0,thresh_low);
             PDB_state.charging = 0;
+
             break;
         case charging:
+            /* Channels off BEFORE the charge path closes */
+            PDB_state.charging = 1;     /* first, so a running PDB_STARTUP stops turning channels on */
+            PDB_state_change(PDB_STATE_IDLE, NULL_SHUTDOWN);
             adc2_awd_set(thresh_low, thresh_high);
             lv_charge_on();
-            PDB_state.charging = 1;
             break;
     }
 }

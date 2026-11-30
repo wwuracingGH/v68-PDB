@@ -74,8 +74,8 @@ int main(){
     uart_init();
     CAN_init();
     control_init();     /* param_queue, before the CAN rx tasks can use it */
-    //adc1_start();
-    //adc2_start();
+    adc1_start();
+    adc2_start();
 
     xTaskCreate(LV_Charge_Task,
                 "lv_charge",

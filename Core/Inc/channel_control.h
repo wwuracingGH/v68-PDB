@@ -46,6 +46,7 @@ extern TimerHandle_t lamp_check_timer;
 uint8_t channel_ctrl_init(void);
 uint8_t efuse_cur_ctrl(void);
 void PDB_CHANNEL_CTRL_REQ(PDB_CTRL_t ctrl, uint8_t val);
+uint8_t PDB_channel_states(void);   /* bit n = CH(n+1) on */
 void PDB_CHANNEL_SHUTDOWN(void);
 void PDB_STARTUP(void);
 void lamp_check_on(void);

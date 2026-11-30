@@ -74,10 +74,19 @@ int PDB_state_change(PDB_OP_STATE_t next_state, uint16_t new_shutdown) {
         case PDB_STATE_INIT:
             PDB_state.op_state = PDB_STATE_STARTUP;
             PDB_STARTUP();
-            PDB_state.op_state = PDB_STATE_RUNNING;
+            if (PDB_state.op_state == PDB_STATE_STARTUP) {     /* not if charging cut it short */
+                PDB_state.op_state = PDB_STATE_RUNNING;
+            }
             break;
-        case PDB_STATE_IDLE:
-            // toggle ADC off and... hopefully never go here again 
+        case PDB_STATE_IDLE:                /* LV charging: every channel off */
+            PDB_CHANNEL_SHUTDOWN();
+            PDB_state.op_state = PDB_STATE_IDLE;
+            /* try and restart */
+            // vTaskDelay(pdMS_TO_TICKS(250));
+            // PDB_state_change(PDB_STATE_INIT, NULL_SHUTDOWN);
+            break;
+        default:
+            break;
     }
     return 0;
 }

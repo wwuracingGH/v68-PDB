@@ -47,6 +47,8 @@ void adc_init();                /* powers up, calibrates and configures ADC1 + A
 void adc1_start(void);
 void adc2_start(void);
 uint16_t adc_read(adc_channel_t channel);
+void adc_snapshot(uint16_t out[ADC_NUM_CH]);   /* index = PDB_Channel_t */
+void Current_Log_Task(void *params);
 
 /* ADC2 (LV charge voltage) */
 uint16_t adc2_read(void);

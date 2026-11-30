@@ -20,6 +20,7 @@
 #include "channel_control.h"
 #include "flash.h"
 #include "delay.h"
+#include "control.h"              /* PDB_state */
 
 #include "task.h"
 #include "timers.h"
@@ -30,15 +31,7 @@
  * so everything is off until the MCU drives it high.
  *  CHARGE  -> EN_UVLO of the LM74801 ideal diode on the LV charge path (Ideal_Diode sheet) */
 
-/* Current limit -> DAC code, x in mA:
- * C = 1024/3.3 * (1.22 + R_DAC * (1.22/R_ILIM - 0.001x * R_SENSE / (9.83 * R_SET))) */
-#define DAC_VREF_V      3.3f
-#define ILIM_VREF_V     1.22f
-#define CS_GAIN         9.83f
-#define R_SENSE_OHM     0.005f
-#define R_ILIM_OHM      68000.0f
-#define R_DAC_OHM       120000.0f
-#define R_SET_OHM       51.0
+/* Current limit -> DAC code: CUR_MA_TO_DAC_COUNTS() and its constants live in sys_params.h */
 
 /* Channel param helper */
 static const ch_pin_t ctrl_pins[PDB_NUM_CTRL] = {
@@ -287,7 +280,11 @@ void PDB_STARTUP() {
             waited = due;
         }
 
-        /* TODO: return here if a shutdown/fault happened during the last delay */
+        /* Charging started during the last delay: leave the rest off.
+         * TODO: also return here on a shutdown/fault */
+        if (PDB_state.charging) {
+            return;
+        }
         PDB_CHANNEL_CTRL_REQ((PDB_CTRL_t)order[i], 1);
         if (pdb_settings.params.lamp_check[order[i]]) {
             lamp_check_on();
@@ -310,6 +307,20 @@ void PDB_CHANNEL_CTRL_REQ(PDB_CTRL_t ctrl, uint8_t val) {
     uint32_t      pin  = ctrl_pins[ctrl].pin;
     port->BSRR = val ? (1U << pin)              /* on */
                      : (1U << (pin + 16U));     /* off */
+}
+
+/**********************************************************************************
+ * PDB_channel_states
+ *
+ * Function:
+ *      Bit n = CH(n+1) enable output is on, read back from ODR. For PD_Status.
+ **********************************************************************************/
+uint8_t PDB_channel_states(void) {
+    uint8_t s = 0;
+    for (uint32_t ch = PDB_CH1_CTRL; ch <= PDB_CH8_CTRL; ch++) {
+        if (ctrl_pins[ch].port->ODR & (1U << ctrl_pins[ch].pin)) s |= (uint8_t)(1U << ch);
+    }
+    return s;
 }
 
 /**********************************************************************************
