@@ -225,6 +225,7 @@ void settings_load(void) {
     const PDB_SETTINGS_t *f = (const PDB_SETTINGS_t *)SETTINGS_ADDR;
 
     settings_bind();
+
     if (f->magic == SETTINGS_MAGIC 
         && f->version == SETTINGS_VERSION
         && f->crc == SETTINGS_CRC(f)) {
