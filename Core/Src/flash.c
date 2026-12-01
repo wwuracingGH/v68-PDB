@@ -22,6 +22,11 @@
 #include "pdb_parampipe.c"
 #include "canDefinitions.h"
 
+
+#define SETTINGS_FORCE_DEFAULTS
+
+
+
 #define SETTINGS_ADDR    0x0807E000u   /* bank 2, sector 31 */
 #define SETTINGS_SECTOR  31u           /* sector number inside bank 2 */
 
@@ -226,15 +231,17 @@ void settings_load(void) {
 
     settings_bind();
 
-    if (f->magic == SETTINGS_MAGIC 
-        && f->version == SETTINGS_VERSION
-        && f->crc == SETTINGS_CRC(f)) {
-        memcpy(&pdb_settings, f, sizeof pdb_settings);
-
-    } else {
-        settings_reset_defaults();
-    }
+	#ifndef SETTINGS_FORCE_DEFAULTS
+		if (f->magic == SETTINGS_MAGIC
+			&& f->version == SETTINGS_VERSION
+			&& f->crc == SETTINGS_CRC(f)) {
+			memcpy(&pdb_settings, f, sizeof pdb_settings);
+			return;
+		}
+	#endif
+		settings_reset_defaults();
 }
+
 
 /**********************************************************************************
  * settings_save

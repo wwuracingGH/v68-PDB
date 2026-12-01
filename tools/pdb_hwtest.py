@@ -7,9 +7,9 @@ It finds the PDB, prints the self-test, then takes commands at the pdb> prompt (
 lists them) and prints channel / shutdown tap changes as they happen.
 One-shot commands work too:  pdb_hwtest.py ch 5 on
 
-Adapter: Windows uses the first Kvaser it finds and finds the bitrate itself (1 Mbit/s = CAN2,
-then 250 kbit/s = CAN1). Linux defaults to SocketCAN can0, bring it up first:
-    sudo ip link set can0 up type can bitrate 1000000
+Adapter: Windows uses the first Kvaser it finds and finds the bitrate itself (500 kbit/s = CAN1,
+then 250 kbit/s = CAN2). Linux defaults to SocketCAN can0, bring it up first:
+    sudo ip link set can0 up type can bitrate 500000
 Others: -i pcan -c PCAN_USBBUS1, -i slcan -c COM3, ...   -b forces a bitrate.
 Needs python-can (pdb_hwtest.bat installs it):  pip install python-can
 """
@@ -272,11 +272,13 @@ def open_bus(a):
         print(f"{'Found the PDB' if heard else 'Listening'} on {chan}")
         return bus, heard
 
-    rates = [a.bitrate] if a.bitrate else [1000000, 250000]
+    # can.h: CAN1 500k, CAN2 250k. 1M is CAN2 on firmware from before 38b00a3
+    rates = [a.bitrate] if a.bitrate else [500000, 250000, 1000000]
+    names = {500000: "CAN1", 250000: "CAN2", 1000000: "CAN2, old firmware"}
     for rate in rates:
         bus = make_bus(a.interface, chan, rate)
         if heard_pdb(bus):
-            print(f"Found the PDB at {rate // 1000} kbit/s ({'CAN2' if rate == 1000000 else 'CAN1' if rate == 250000 else 'custom'})")
+            print(f"Found the PDB at {rate // 1000} kbit/s ({names.get(rate, 'custom')})")
             return bus, True
         bus.shutdown()
     bus = make_bus(a.interface, chan, rates[0])

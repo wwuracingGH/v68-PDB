@@ -18,7 +18,7 @@
 #include "sys_params.h"
 #include "channel_control.h"        /* PDB_CTRL_t, PDB_NUM_CTRL, PDB_NUM_OUTPUTS */
 #define SETTINGS_MAGIC          0xDEADAF00u
-#define SETTINGS_VERSION        5u         /* bump on ANY change to PDB_SETTINGS_t */
+#define SETTINGS_VERSION        6u         /* bump on ANY change to PDB_SETTINGS_t */
 
 #define CH_CFG_DELAY_NONE       0xFFFFU
 

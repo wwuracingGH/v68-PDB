@@ -14,8 +14,8 @@ Bring-up procedure for the partly populated Rev A board, using the `HW_TEST` fir
 | Firmware, Windows | Install STM32CubeProgrammer (accept the ST-LINK driver), ST-Link on SWD, then double-click `tools\flash_hwtest.bat`. It flashes the prebuilt `tools/firmware/v68pdb_hwtest.hex` |
 | Firmware, Linux | ST-Link on SWD, then `make hwtest`: builds the test firmware and flashes it. `make flash` does the same for the normal firmware. After changing the firmware, `make hwtest-hex` refreshes the prebuilt .hex for Windows testers; commit it |
 | PC, Windows + Kvaser | Install the Kvaser driver package and Python 3 (3.12+) from python.org, then double-click `tools\pdb_hwtest.bat`. It installs python-can the first time (needs internet once), picks the first real Kvaser and finds the bitrate. The `definitions` submodule isn't needed |
-| PC, Linux | `pip install python-can`, `sudo ip link set can0 up type can bitrate 1000000` (250000 for CAN1), then `python3 tools/pdb_hwtest.py` |
-| Bitrate | CAN1 (PA11/PA12) is 250 kbit/s, CAN2 (PB5/PB13) is 1 Mbit/s. With the Kvaser the console finds it by itself |
+| PC, Linux | `pip install python-can`, `sudo ip link set can0 up type can bitrate 500000` (250000 for CAN2), then `python3 tools/pdb_hwtest.py` |
+| Bitrate | CAN1 (PA11/PA12) is 500 kbit/s, CAN2 (PB5/PB13) is 250 kbit/s (`can.h`). With the Kvaser the console finds it by itself |
 | Equipment | Bench PSU with current limit, DMM, scope, electronic load or power resistors |
 
 The console finds the PDB, prints the self-test, then gives you a `pdb>` prompt. Every command below is typed there (`help` lists them). Channel changes, shutdown-tap changes and shutdown events print by themselves. `watch` prints every frame and `status` shows the latest logged currents.
@@ -44,14 +44,15 @@ What the test firmware does differently from the normal build:
   - Random colours or flicker point to the data level: 3.3 V data into a 5 V LED is marginal (VIH = 3.5 V). Timing is the other suspect: on PC12, a `0` bit is 0.31 µs high and a `1` bit is 0.78 µs high, on a 1.25 µs period.
 - [ ] `led 255 0 0`, `led 0 255 0`, `led 0 0 255` and `led 0 0 0` each give the matching colour, or off. Brightness is scaled to 25 % (`ADR_LED_BRIGHTNESS`).
 
-## 2. DAC53608 (I2C1, PB6 SCL / PB7 SDA, address 0x48)
+## 2. DAC53608 (I2C1, PB6 SCL / PB7 SDA, address 0x49 on Rev A: A0 is on VDD)
 
 ### 2.1 Self-test
 - [ ] `selftest` → `ack=1 id_ok=1 pattern_fail=0x00 apply_fail=0x00`, status `0x03xx` (ID 0x0C in bits 11:6)
 
 | If you see | Meaning |
 |---|---|
-| `ack=0`, `other_i2c=0x49/0x4A/0x4B` | A0 strap isn't AGND. Fix the strap or `dac_addr` |
+| `ack=0`, `other_i2c=0x48–0x4B` | A0 strap doesn't match `dac_addr`: 0x48 = A0 on AGND, 0x49 = on VDD, 0x4A = on SDA, 0x4B = on SCL. Fix the strap or `dac_addr` |
+| `ack=0`, `other_i2c=0x47` | The DAC is alive (it ACKs the 0x47 broadcast address) but answers at none of 0x48–0x4B. A0 is probably floating or open. Firmware built before 2026-12-01 always stops at 0x47, so reflash before you trust this |
 | `ack=0`, `other_i2c=0xFF` | Bus stuck low: missing pull-ups, or SDA/SCL shorted |
 | `ack=0`, `other_i2c=0x00` | Nothing answers: check DAC VDD, and whether SDA/SCL are swapped |
 | `ack=1`, `pattern_fail` on every pin | Writes or reads of the data registers fail. Use 2.2 to see whether the voltages move |
@@ -166,14 +167,14 @@ Expected trip from `sys_params.h`: I = 5.891 − 1.7905 × V_DAC, where V_DAC = 
 
 - [ ] Termination: CANH–CANL resistance with power off = ______ Ω (60 Ω with both ends terminated, 120 Ω with one).
 - [ ] `watch` shows the heartbeat at 2 Hz.
-- [ ] On **CAN2 only**: `PD_Status` / `PD_LowChannels` / `PD_HighChannels` at 10 Hz, plus `ShutdownTap` frames. The firmware only logs to FDCAN2. If your transceiver is on CAN1 you won't see these, but the heartbeat and `sd` cover the same information.
+- [ ] `PD_Status` / `PD_LowChannels` / `PD_HighChannels` at 10 Hz on **CAN2 only** (`adc_dma.c`), and `ShutdownTap` frames on **CAN1 only** (`shutdown_log.c`). If your transceiver is on CAN1, you won't see the 10 Hz logs, but `adc` gives the same readings.
 - [ ] `param get CH5_LIMIT` → `Param_Reveal` comes back.
 - [ ] `param set 0x7F 1` (unknown ID) → `Param_Reveal` with the error flag.
 - [ ] `canstat` → TEC=0 and REC=0 on the populated bus, with the adapter connected.
 
 ## 8. Shutdown taps (level shifters → EXTI)
 
-The firmware treats **pin high = shutdown active**: a rising edge logs "ACTIVE" and a falling edge logs "cleared". For each tap, drive the input with 0 V and then with the tap voltage (12 V). Watch `pins_high` / `tracked` in the heartbeat, and the `ShutdownTap` frames on CAN2.
+The firmware treats **pin high = shutdown active**: a rising edge logs "ACTIVE" and a falling edge logs "cleared". For each tap, drive the input with 0 V and then with the tap voltage (12 V). Watch `pins_high` / `tracked` in the heartbeat, and the `ShutdownTap` frames on CAN1.
 
 | Tap | MCU pin | 0 V in → pin | 12 V in → pin | `tracked` follows | 0x308 on each edge |
 |---|---|---|---|---|---|

@@ -95,8 +95,9 @@ typedef struct {
     uint32_t runs;
     uint32_t sysclk_hz;
     /* DAC53608 on I2C1 */
-    uint8_t  dac_ack;               /* 1 = ACK at 0x48 */
-    uint8_t  dac_other_addr;        /* 0x48 silent: first address that ACKed, 0 none, 0xFF bus stuck */
+    uint8_t  dac_ack;               /* 1 = ACK at dac_addr (channel_control.c) */
+    uint8_t  dac_other_addr;        /* dac_addr silent: first address that ACKed (past the 0x47 broadcast,
+                                       0x47 if only that did), 0 none, 0xFF bus stuck */
     uint8_t  dac_id_ok;
     uint16_t dac_status_reg;        /* STATUS/TRIGGER, ID in bits 11:6 (0x0C = DAC53608) */
     uint8_t  dac_rb_fail;           /* bit n = VOUTn pattern write/read-back failed */
@@ -238,7 +239,7 @@ static void can_probe(CAN_Bus_t bus, hwt_report_t *r) {
  *
  * Function:
  *      Everything the board can check on itself:
- *      DAC: ACK (scans the bus if 0x48 is silent), device ID, two bit patterns
+ *      DAC: ACK (scans the bus if dac_addr is silent), device ID, two bit patterns
  *           (0x155, 0x2AA) written and read back on every pin whose channel is off,
  *           then the real limits put back with efuse_cur_ctrl(). VOUTA/B are skipped:
  *           the 12V/5V rails are always on and a pattern would move their limit.

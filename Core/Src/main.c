@@ -78,6 +78,8 @@ int main(){
     adc1_start();
     adc2_start();
 
+    adr_led_set_all(245,0,0);
+
     xTaskCreate(LV_Charge_Task,
                 "lv_charge",
                 LV_CHARGE_TASK_STACK,

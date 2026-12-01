@@ -11,6 +11,7 @@
  * Function:
  *      Configures each channels current limits and its controlability.
  *      Includes functions to change current limits and toggle a channels state.
+ *      DAC53608
  **********************************************************************************/
 #include <stdint.h>
 #include "stm32h5xx.h"
@@ -47,10 +48,9 @@ static const ch_pin_t ctrl_pins[PDB_NUM_CTRL] = {
 };
 
 /* DAC53608, 8 ch 10-bit I2C DAC (datasheet SLASEQ4A)
- * Frame: [addr+W][cmd][MSB][LSB], every register is 16 bits sent MSB first.
+ * Frame: [addr+W][cmd][MSB][LSB].
  * All channels power up at 10k to AGND and stay there until their PDN bit is cleared.
  * Wait 5 ms after VDD before talking to it. No EEPROM, codes are 0 after every reset */
-/* Command bytes (register addresses) */
 
 /****************************** DAC Commands ************************************************/
 #define DAC_CMD_DEVICE_CONFIG   0x01U   /* power down bits, resets to 0x00FF (all channels off) */
@@ -83,8 +83,10 @@ static const ch_pin_t ctrl_pins[PDB_NUM_CTRL] = {
 #define DAC_ADDR_A0_SCL     0x4BU
 #define DAC_ADDR_BRDCAST    0x47U       /* hits every DACx3608 on the bus, write only */
 
-/* One DAC on I2C1 */
-static const uint8_t dac_addr = DAC_ADDR_A0_AGND;   /* 1001 000, A0 to AGND per schematic */
+/* One DAC on I2C1. 
+ * PDB is configured as such: A0 is on VDD, the DAC ACKs 0x49
+ * if A0 is gon ground use 0x48.
+static const uint8_t dac_addr = DAC_ADDR_A0_VDD;    /* 1001 001 */
 
 /* DAC53608 pin (0-7 = VOUTA-VOUTH) that drives each limit, indexed by PDB_DAC_t.
  * Picks both the data register and the DEVICE_CONFIG power-down bit.
@@ -406,15 +408,20 @@ uint8_t dac_vout(PDB_DAC_t ch) {
 }
 
 /* *other: when the DAC is silent, the first 7-bit address that ACKs (wrong A0 strap?),
- * 0 = nothing on the bus, 0xFF = bus stuck (SDA/SCL held low, missing pull-ups) */
+ * 0 = nothing on the bus, 0xFF = bus stuck (SDA/SCL held low, missing pull-ups).
+ * Every DACx3608 also ACKs the broadcast address 0x47, which sorts before its own, so
+ * the scan steps past it. 0x47 = only the broadcast ACKs: a DAC is alive but answers
+ * at none of 0x48-0x4B (A0 floating?) */
 uint8_t dac_probe(uint8_t *other) {
     dac_lock();
     uint8_t ok = HAL_I2C_IsDeviceReady(&hi2c1, (uint16_t)(dac_addr << 1), 2, I2C_TIMEOUT_MS) == HAL_OK;
     *other = 0;
     for (uint8_t a = 0x08U; !ok && a < 0x78U; a++) {
         HAL_StatusTypeDef st = HAL_I2C_IsDeviceReady(&hi2c1, (uint16_t)(a << 1), 1, 2);
-        if (st == HAL_OK)   { *other = a;     break; }
         if (st == HAL_BUSY) { *other = 0xFFU; break; }
+        if (st != HAL_OK)   continue;
+        *other = a;
+        if (a != DAC_ADDR_BRDCAST) break;
     }
     dac_unlock();
     return ok;
