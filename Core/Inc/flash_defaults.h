@@ -15,7 +15,8 @@
 #ifndef FLASH_DEFAULTS_H
 #define FLASH_DEFAULTS_H
 
-#define DEFAULT_LIMIT_CODE          0U /****************** TODO:NEEDEDEED FIX */
+#define DEFAULT_LIMIT_CODE          762U /****************** TODO:NEEDEDEED FIX */
+#define test_lim  762U
 
 /********************** Channel Defaults ****************************************/
 /* LIMIT: DAC code, 0 = highest limit (~2.8 A), 1023 = lowest (~64 mA) (BE CAREFUL)
@@ -28,7 +29,7 @@
 #define DEFAULT_CH1_DELAY           0U
 #define DEFAULT_CH1_CTRL            1U
 #define DEFAULT_CH1_LOG             1U
-#define DEFAULT_CH1_LAMP            0U
+#define DEFAULT_CH1_LAMP            1U
 
 #define DEFAULT_CH2_LIMIT           DEFAULT_LIMIT_CODE
 #define DEFAULT_CH2_DELAY           100U
@@ -48,7 +49,7 @@
 #define DEFAULT_CH4_LOG             1U
 #define DEFAULT_CH4_LAMP            0U
 
-#define DEFAULT_CH5_LIMIT           DEFAULT_LIMIT_CODE
+#define DEFAULT_CH5_LIMIT           497U
 #define DEFAULT_CH5_DELAY           700U
 #define DEFAULT_CH5_CTRL            1U
 #define DEFAULT_CH5_LOG             1U
@@ -56,19 +57,19 @@
 
 /* Shutdown circuit */
 #define DEFAULT_CH6_LIMIT           DEFAULT_LIMIT_CODE
-#define DEFAULT_CH6_DELAY           CH_CFG_DELAY_NONE
+#define DEFAULT_CH6_DELAY           0U
 #define DEFAULT_CH6_CTRL            1U
 #define DEFAULT_CH6_LOG             1U
 #define DEFAULT_CH6_LAMP            0U
 
 /* Fans, no DAC */
-#define DEFAULT_CH7_DELAY           CH_CFG_DELAY_NONE
+#define DEFAULT_CH7_DELAY           0U
 #define DEFAULT_CH7_CTRL            1U
 #define DEFAULT_CH7_LOG             1U
 #define DEFAULT_CH7_LAMP            0U
 
 /* Pump, no DAC */
-#define DEFAULT_CH8_DELAY           CH_CFG_DELAY_NONE
+#define DEFAULT_CH8_DELAY           0U
 #define DEFAULT_CH8_CTRL            1U
 #define DEFAULT_CH8_LOG             1U
 #define DEFAULT_CH8_LAMP            0U
@@ -79,8 +80,8 @@
 
 /************************ Rail Current Limit Defaults *****************************/
 /* CH0 rail limits, DAC code (TODO: real limits) */
-#define DEFAULT_12V_LIMIT           DEFAULT_LIMIT_CODE
-#define DEFAULT_5V_LIMIT            DEFAULT_LIMIT_CODE
+#define DEFAULT_12V_LIMIT           938U
+#define DEFAULT_5V_LIMIT            938U
 
 /************************ Default LV_Thresholds ***********************************/
 /* LV charge window 14.0-14.6 V, in ADC2 counts */

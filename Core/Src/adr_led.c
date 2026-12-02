@@ -41,13 +41,24 @@
 
 #define WS_0            0xC0U
 #define WS_1            0xF8U
+#define LEAD_BYTES      1U     /* 0x00 first: MOSI shows byte 0's MSB before SCK starts */
 #define LED_BYTES       (ADR_LED_COUNT * 24U)
 #define RESET_BYTES     48U    /* 48 x 1.25 us = 60 us low */
 #define LED_IRQ_PRIO    10U
 
 static SPI_HandleTypeDef hspi3;
 static DMA_HandleTypeDef hdma_spi3_tx;
-static uint8_t tx_buf[LED_BYTES + RESET_BYTES];
+static uint8_t tx_buf[LEAD_BYTES + LED_BYTES + RESET_BYTES];
+
+/* PC12 is a GPIO driven low while idle, AF6 (SPI3_MOSI) only while a frame is sent */
+static void led_pin_idle(void) {
+    GPIOC->BSRR  = GPIO_BSRR_BR12;
+    GPIOC->MODER = (GPIOC->MODER & ~GPIO_MODER_MODE12) | GPIO_MODER_MODE12_0;
+}
+
+static void led_pin_spi(void) {
+    GPIOC->MODER = (GPIOC->MODER & ~GPIO_MODER_MODE12) | GPIO_MODER_MODE12_1;
+}
 
 /**********************************************************************************
  * adr_led_init
@@ -79,7 +90,7 @@ void adr_led_init(void) {
     __HAL_RCC_GPIOC_CLK_ENABLE();
     __HAL_RCC_GPDMA1_CLK_ENABLE();
 
-    /* PC12 = SPI3_MOSI. Pull-down holds the line low before SPI takes over */
+    /* PC12: AF6 + pull-down set here, then held as a GPIO driven low until a frame */
     GPIO_InitTypeDef gpio = {
         .Pin       = GPIO_PIN_12,
         .Mode      = GPIO_MODE_AF_PP,
@@ -88,6 +99,7 @@ void adr_led_init(void) {
         .Alternate = GPIO_AF6_SPI3,
     };
     HAL_GPIO_Init(GPIOC, &gpio);
+    led_pin_idle();
 
     /* GPDMA1 CH1 (CH0 is ADC1): tx_buf (bytes, incrementing) -> SPI3 TXDR */
     hdma_spi3_tx.Instance                   = GPDMA1_Channel1;
@@ -108,7 +120,8 @@ void adr_led_init(void) {
     __HAL_LINKDMA(&hspi3, hdmatx, hdma_spi3_tx);
 
     /* SPI3: 51.2 MHz / 8 = 6.4 MHz, 8-bit, TX only, no gap between bytes.
-     * KeepIOState: MOSI stays driven low while HAL has SPI disabled between frames */
+     * KeepIOState off: SPI releases MOSI when disabled, the pull-down holds it until
+     * the TX callback hands PC12 back to led_pin_idle() */
     hspi3.Instance                      = SPI3;
     hspi3.Init.Mode                     = SPI_MODE_MASTER;
     hspi3.Init.Direction                = SPI_DIRECTION_2LINES_TXONLY;
@@ -127,7 +140,7 @@ void adr_led_init(void) {
     hspi3.Init.MasterSSIdleness         = SPI_MASTER_SS_IDLENESS_00CYCLE;
     hspi3.Init.MasterInterDataIdleness  = SPI_MASTER_INTERDATA_IDLENESS_00CYCLE;
     hspi3.Init.MasterReceiverAutoSusp   = SPI_MASTER_RX_AUTOSUSP_DISABLE;
-    hspi3.Init.MasterKeepIOState        = SPI_MASTER_KEEP_IO_STATE_ENABLE;
+    hspi3.Init.MasterKeepIOState        = SPI_MASTER_KEEP_IO_STATE_DISABLE;
     hspi3.Init.IOSwap                   = SPI_IO_SWAP_DISABLE;
     hspi3.Init.ReadyMasterManagement    = SPI_RDY_MASTER_MANAGEMENT_INTERNALLY;
     hspi3.Init.ReadyPolarity            = SPI_RDY_POLARITY_HIGH;
@@ -140,7 +153,8 @@ void adr_led_init(void) {
     HAL_NVIC_SetPriority(SPI3_IRQn, LED_IRQ_PRIO, 0);
     HAL_NVIC_EnableIRQ(SPI3_IRQn);
 
-    adr_led_clear();
+    //adr_led_set(0, 255, 0, 0);
+   // adr_led_set(1, 0, 255, 0);
     adr_led_update();
 }
 
@@ -160,7 +174,7 @@ void adr_led_set(uint8_t idx, uint8_t r, uint8_t g, uint8_t b) {
         (uint8_t)((r * (ADR_LED_BRIGHTNESS + 1U)) >> 8),
         (uint8_t)((b * (ADR_LED_BRIGHTNESS + 1U)) >> 8),
     };
-    uint8_t *p = &tx_buf[idx * 24U];
+    uint8_t *p = &tx_buf[LEAD_BYTES + idx * 24U];
     for (uint8_t c = 0; c < 3U; c++) {
         for (uint8_t mask = 0x80U; mask != 0U; mask >>= 1) {
             *p++ = (grb[c] & mask) ? WS_1 : WS_0;
@@ -171,6 +185,7 @@ void adr_led_set(uint8_t idx, uint8_t r, uint8_t g, uint8_t b) {
 void adr_led_set_all(uint8_t r, uint8_t g, uint8_t b) {
     for (uint8_t i = 0; i < ADR_LED_COUNT; i++) {
         adr_led_set(i, r, g, b);
+
     }
 }
 
@@ -190,7 +205,22 @@ void adr_led_update(void) {
     if (HAL_SPI_GetState(&hspi3) != HAL_SPI_STATE_READY) {
         return;
     }
-    HAL_SPI_Transmit_DMA(&hspi3, tx_buf, sizeof(tx_buf));
+    led_pin_spi();
+    if (HAL_SPI_Transmit_DMA(&hspi3, tx_buf, sizeof(tx_buf)) != HAL_OK) {
+        led_pin_idle();
+    }
+}
+
+void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi) {
+    if (hspi->Instance == SPI3) {
+        led_pin_idle();
+    }
+}
+
+void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi) {
+    if (hspi->Instance == SPI3) {
+        led_pin_idle();
+    }
 }
 
 /* Handlers */

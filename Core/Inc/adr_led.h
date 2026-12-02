@@ -16,9 +16,9 @@
 
 #include <stdint.h>
 
-#define ADR_LED_COUNT       11U
+#define ADR_LED_COUNT       2U
 /* Brightness scale 0-255 applied in adr_led_set(). Full white is ~60 mA per LED */
-#define ADR_LED_BRIGHTNESS  64U
+#define ADR_LED_BRIGHTNESS  200U
 
 void adr_led_init(void);
 void adr_led_set(uint8_t idx, uint8_t r, uint8_t g, uint8_t b);

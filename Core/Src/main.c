@@ -76,6 +76,9 @@ int main(){
     control_init();     /* param_queue, before the CAN rx tasks can use it */
     adc1_start();
     adc2_start();
+    adr_led_set_all(85,85,255);   /* T   nn EST: pure blue, sent by Current_Log_Task */
+    adr_led_update();
+   // adr_led_set(uint8_t idx, uint8_t r, uint8_t g, uint8_t b)
 
     xTaskCreate(LV_Charge_Task,
                 "lv_charge",

@@ -82,8 +82,8 @@ typedef enum {
     PDB_DAC_CH2,             /* VOUTD */
     PDB_DAC_CH3,             /* VOUTE */
     PDB_DAC_CH4,             /* VOUTF */
-    PDB_DAC_CH5,             /* VOUTG */
-    PDB_DAC_CH6             /* VOUTH */
+    PDB_DAC_CH5,             /* VOUTH, Rev A swap */
+    PDB_DAC_CH6             /* VOUTG, Rev A swap */
 
 } PDB_DAC_t;
 

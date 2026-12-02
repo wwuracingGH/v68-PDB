@@ -24,6 +24,7 @@
 #include "canDefinitions.h"     /* PDB_LowChannels, PDB_HighChannels, PDB_Status */
 #include "flash.h"              /* pdb_settings.params.logged[] */
 #include "channel_control.h"    /* PDB_channel_states */
+#include "adr_led.h"
 #include "timers.h"
 #include "queue.h"
 #include "semphr.h"
@@ -405,6 +406,8 @@ void Current_Log_Task(void *params) {
 
         /* If we are still summing then skip the rest */
         if (++n < CUR_LOG_DECIMATE) continue;
+
+        //adr_led_update();   /* TEST: resend the LED buffer every log period */
 
         /* Average out the samples to mA */
         for (uint32_t i = 0; i < PDB_BUS_VOLT; i++) {

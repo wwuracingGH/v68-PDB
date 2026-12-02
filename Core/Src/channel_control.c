@@ -31,8 +31,6 @@
  * so everything is off until the MCU drives it high.
  *  CHARGE  -> EN_UVLO of the LM74801 ideal diode on the LV charge path (Ideal_Diode sheet) */
 
-/* Current limit -> DAC code: CUR_MA_TO_DAC_COUNTS() and its constants live in sys_params.h */
-
 /* Channel param helper */
 static const ch_pin_t ctrl_pins[PDB_NUM_CTRL] = {
     [PDB_CH1_CTRL]    = { GPIOB,  12}, 
@@ -47,9 +45,10 @@ static const ch_pin_t ctrl_pins[PDB_NUM_CTRL] = {
 };
 
 /* DAC53608, 8 ch 10-bit I2C DAC (datasheet SLASEQ4A)
- * Frame: [addr+W][cmd][MSB][LSB], every register is 16 bits sent MSB first.
+ * Frame: [addr+W][cmd][MSB][LSB].
  * All channels power up at 10k to AGND and stay there until their PDN bit is cleared.
- * Wait 5 ms after VDD before talking to it. No EEPROM, codes are 0 after every reset */
+ * Wait 5 ms after VDD before talking to it.
+ * No EEPROM, codes are 0 after every reset */
 /* Command bytes (register addresses) */
 
 /****************************** DAC Commands ************************************************/
@@ -62,14 +61,16 @@ static const ch_pin_t ctrl_pins[PDB_NUM_CTRL] = {
 #define DAC_CMD_DACD_CH2        0x0BU
 #define DAC_CMD_DACE_CH3        0x0CU
 #define DAC_CMD_DACF_CH4        0x0DU
-#define DAC_CMD_DACG_CH5        0x0EU
-#define DAC_CMD_DACH_CH6        0x0FU
+#define DAC_CMD_DACG_CH6        0x0EU /* swapped rev A*/
+#define DAC_CMD_DACH_CH5        0x0FU /* swapped rev A*/
 #define DAC_CMD_DAC_DATA(ch)    (DAC_CMD_DACA_12VOUT + (ch))  /* ch 0-7 = VOUTA-VOUTH */
+#define DAC_CMD_TO_VOUT(cmd)    ((cmd) - DAC_CMD_DACA_12VOUT)
 
 /* DEVICE_CONFIG bits */
 #define DAC_CFG_PDN(ch)         (1U << (ch))    /* 1 = channel ch (0-7) powered down, 10k to AGND */
 #define DAC_CFG_PDN_ALL         (1U << 8)       /* 1 Bit 8 powers all channels down */
 #define DAC_CFG_ALL_ON          0x0000U         /* All 8 Channel enable */
+#define DAC_CFG_Msk             0x01FFU
 
 /* STATUS/TRIGGER bits */
 #define DAC_DEVICE_ID_Pos       6U
@@ -91,16 +92,16 @@ static const ch_pin_t ctrl_pins[PDB_NUM_CTRL] = {
 #define DAC_ADDR_BRDCAST    0x47U       /* hits every DACx3608 on the bus, write only */
 
 /* One DAC on I2C1 */
-static const uint8_t dac_addr = DAC_ADDR_A0_AGND;   /* 1001 000, A0 to AGND per schematic */
+static const uint8_t dac_addr = DAC_ADDR_A0_VDD;   /* Fixed needs to be VDD! */
 
-/* Data register for each DAC output, indexed by PDB_DAC_t */
+/* Data register for each DAC output, indexed by PDB_DAC_t. Rev A swaps CH5/CH6 */
 static const uint8_t dac_ch_reg[PDB_NUM_DAC] = {
     [PDB_DAC_CH1]    = DAC_CMD_DACC_CH1,
     [PDB_DAC_CH2]    = DAC_CMD_DACD_CH2,
     [PDB_DAC_CH3]    = DAC_CMD_DACE_CH3,
     [PDB_DAC_CH4]    = DAC_CMD_DACF_CH4,
-    [PDB_DAC_CH5]    = DAC_CMD_DACG_CH5,
-    [PDB_DAC_CH6]    = DAC_CMD_DACH_CH6,
+    [PDB_DAC_CH5]    = DAC_CMD_DACH_CH5,
+    [PDB_DAC_CH6]    = DAC_CMD_DACG_CH6,
     [PDB_DAC_12VOUT] = DAC_CMD_DACA_12VOUT,
     [PDB_DAC_5AVOUT] = DAC_CMD_DACB_5VOUT,
 };
@@ -114,6 +115,7 @@ I2C_HandleTypeDef hi2c1;
 
 static HAL_StatusTypeDef dac_write(uint8_t reg, uint16_t val);
 static HAL_StatusTypeDef dac_read(uint8_t reg, uint16_t *val);
+static HAL_StatusTypeDef dac_read_last(uint16_t *val);
 
 /**********************************************************************************
  * ch_gpio_init
@@ -338,40 +340,48 @@ void PDB_CHANNEL_SHUTDOWN() {
     }
 }
 
+/************************** Current/DAC Control ***************************************************/
+
 /**********************************************************************************
  * efuse_cur_ctrl
  *
  * Function:
- *      Writes every current limit from pdb_rt.limit[] (DAC codes, indexed by
- *      PDB_DAC_t) and reads each one back. Outputs that check out are powered up,
- *      failed ones stay powered down (10k to AGND, same as code 0 = highest limit,
- *      which is also what a failed write would leave). Call again after a limit
- *      changes. Blocking I2C: init or a task only, never an ISR.
+ *      Writes every current limit from pdb_settings.params.limit[] (DAC codes, indexed
+ *      by PDB_DAC_t). Outputs whose write is ACKed are powered up, failed ones stay
+ *      powered down (10k to AGND, same as code 0 = highest limit, which is also what
+ *      a failed write would leave). 
+ *      DACn_DATA always reads back 0 (Data read last doesnt work), so DEVICE_CONFIG
+ *      is the only read-back. Call again after a limit changes. Blocking I2C: init
+ *      or a task only, never an ISR.
  *
  * Returns:
  *      Bitmask of outputs that failed, bit n = PDB_DAC_t n (bit 0 = 12V, bit 2 = CH1).
  *      0xFF = DAC not responding. 0 = SUCCESS
  **********************************************************************************/
 uint8_t efuse_cur_ctrl(void) {
-    uint8_t status = 0;
+    uint8_t  status = 0;
+    uint16_t pdn    = 0;        /* DEVICE_CONFIG, bit n = 1 keeps VOUTn powered down */
 
+    /* Go through all the DAC channels get the DAC count/ that CH current lim
+     * shift that to the proper location in a data transfer (desired_cur).
+     * Write it to the DAC, if the write fails keep that channel powered down (pdn) */
     for (uint32_t i = 0; i < PDB_NUM_DAC; i++) {
         uint16_t desired_cur = DAC_DATA(pdb_settings.params.limit[i]);
-        uint16_t actual_cur  = 0;
 
-        if (dac_write(dac_ch_reg[i], desired_cur) != HAL_OK ||
-            dac_read(dac_ch_reg[i], &actual_cur)  != HAL_OK ||
-            (actual_cur & DAC_DATA_Msk) != desired_cur) {
-            status |= (uint8_t)(1U << i);
+        if (dac_write(dac_ch_reg[i], desired_cur) != HAL_OK) {
+            status |= (uint8_t)(1U << i);   /* Mark if there is an error */
+            pdn    |= DAC_CFG_PDN(DAC_CMD_TO_VOUT(dac_ch_reg[i]));
         }
     }
 
-    /* PDN bit n = 1 keeps VOUTn powered down, PDB_DAC_t n = VOUTn, so status is the mask */
-    if (dac_write(DAC_CMD_DEVICE_CONFIG, (uint16_t)status) != HAL_OK) {
+    /* Successful DAC config readback check against pdn */
+    uint16_t cfg = 0;
+    if (dac_write(DAC_CMD_DEVICE_CONFIG, pdn) != HAL_OK ||
+        dac_read(DAC_CMD_DEVICE_CONFIG, &cfg) != HAL_OK ||
+        (cfg & DAC_CFG_Msk) != pdn) {
         return 0xFFU;
     }
     return status;
-    
 }
 
 /**********************************************************************************
@@ -400,6 +410,21 @@ static HAL_StatusTypeDef dac_read(uint8_t reg, uint16_t *val) {
     uint8_t buf[2] = { 0 };
     HAL_StatusTypeDef st = HAL_I2C_Mem_Read(&hi2c1, (uint16_t)(dac_addr << 1), reg, I2C_MEMADD_SIZE_8BIT,
                                             buf, 2, I2C_TIMEOUT_MS);
+    *val = (uint16_t)((buf[0] << 8) | buf[1]);
+    return st;
+}
+
+/**********************************************************************************
+ * dac_read_last
+ *
+ * Function:
+ *      Reads the last register written, no command byte (datasheet 8.5.6)
+ *      PROBLEM: Returns not DATA reg when configuring DAC cur control.
+ **********************************************************************************/
+static HAL_StatusTypeDef dac_read_last(uint16_t *val) {
+    uint8_t buf[2] = { 0 };
+    HAL_StatusTypeDef st = HAL_I2C_Master_Receive(&hi2c1, (uint16_t)(dac_addr << 1),
+                                                  buf, 2, I2C_TIMEOUT_MS);
     *val = (uint16_t)((buf[0] << 8) | buf[1]);
     return st;
 }
