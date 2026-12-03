@@ -25,6 +25,7 @@
 #include "flash.h"
 #include "lv_charge.h"
 #include "pwm.h"
+#include "sys_params.h"
 
 /* Frequency = timer clock / ((PSC + 1) × (ARR + 1)) */
 /* Duty cycle = (CCR/(ARR+1))*/
@@ -90,7 +91,7 @@ void pwm_init(){
     TIM3->CR1 |= TIM_CR1_CEN;
     TIM2->CR1 |= TIM_CR1_CEN;
 
-    
+
 }
 
 /**********************************************************************************
@@ -127,4 +128,28 @@ void pump_wakeup(uint8_t percent) {
     vTaskDelay(pdMS_TO_TICKS(5));   /* guarantees >= 4 ms high */
     pwm_set_duty_pump(percent);
     TIM3->CCMR1 = (TIM3->CCMR1 & ~TIM_CCMR1_OC1M_Msk) | TIM_CCMR1_OC1M_2 | TIM_CCMR1_OC1M_1;
+}
+
+/**********************************************************************************
+ * Fan_Sweep_Task
+ *
+ * Function:
+ *      Test task. Ramps the fan 0 -> 100% then 100 -> 0% over FAN_SWEEP_PERIOD_MS
+ *      (half up, half down), then repeats forever.
+ **********************************************************************************/
+void Fan_Sweep_Task(void *params) {
+    (void)params;
+    const TickType_t step = pdMS_TO_TICKS(FAN_SWEEP_PERIOD_MS / 200U);  /* 200 steps per cycle */
+    TickType_t last = xTaskGetTickCount();
+
+    for (;;) {
+        for (uint8_t d = 0; d < 100U; d++) {        /* ramp up   0 -> 99  */
+            pwm_set_duty_fan(d);
+            vTaskDelayUntil(&last, step);
+        }
+        for (uint8_t d = 100U; d > 0U; d--) {       /* ramp down 100 -> 1 */
+            pwm_set_duty_fan(d);
+            vTaskDelayUntil(&last, step);
+        }
+    }
 }

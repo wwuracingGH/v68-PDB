@@ -21,8 +21,8 @@
 /******************************** Channels ******************************************/
 
 /* Every measured PDB channel, used as the index for per-channel settings
- * (e.g. pdb_settings.cur_limit.transients[]). LV charge voltage is not in this list:
- * it is on ADC2 and handled by lv_charge.c */
+ * (e.g. pdb_settings.cur_limit.transients[]).
+ * LV charge voltage is not in this list: it is on ADC2 and handled by lv_charge.c */
 typedef enum {
     PDB_CH1      = 0,
     PDB_CH2      = 1,
@@ -49,10 +49,8 @@ typedef enum {
  * Every ADC input also has a 1k / 1uF RC (~159 Hz) on the MCU sheet, no DC effect.
  *
  * CH1-CH6: LM74910 IMON current into R_IMON. VIMON = k * R_IMON * I_LOAD, k from the
- * schematic notes (0.3794 V/A @ 4.3k, 0.8824 V/A @ 10k, 5 mOhm shunt, 51 Ohm R_SET).
- * TODO: bench check k with a known load.
- *   CH1:     10k  -> 0.91 mA/count, full scale 3.74 A
- *   CH2-CH6: 4.3k -> 2.12 mA/count, full scale 8.70 A */
+ * schematic notes (0.3794 V/A @ 4.3k, 0.8824 V/A @ 10k, 5 mOhm shunt, 51 Ohm R_SET). */
+
 #define IMON_V_PER_A_PER_OHM    (0.3794f / 4300.0f)
 #define R_IMON_CH1_OHM          10000.0f
 #define R_IMON_CH2_6_OHM        4300.0f
@@ -67,14 +65,16 @@ typedef enum {
 #define R_SENSE_INA_OHM         0.0005f
 #define INA240_MA_PER_COUNT     (ADC_MV_PER_COUNT / (INA240_GAIN * R_SENSE_INA_OHM))
 #define INA240_BUS_REF_COUNTS   ((float)ADC_FULL_SCALE / 2.0f)
+#define BUS_MA_TO_COUNTS(mA)  (INA240_BUS_REF_COUNTS + (mA) / INA240_MA_PER_COUNT)
+
 
 /* BUS_VOLT: R5 6.5k over R7 1k (divide by 7.5) -> 6.04 mV/count, 24.75 V full scale */
-#define BUS_VDIV                ((6500.0f + 1000.0f) / 1000.0f)
+/* Note: due to the resistor tolerances DIV must be calculated by observing ADC outputs */
+#define BUS_VDIV                (7.57)
 #define BUS_MV_PER_COUNT        (ADC_MV_PER_COUNT * BUS_VDIV)
 
 /******************************** DAC (DAC53608) ******************************************/
 /* DAC53608 outputs. CH1-CH6 use the same index as PDB_Channel_t (PDB_CH1 = 0 ...) */
-/* ADC*/
 typedef enum {
     PDB_DAC_12VOUT,         /* VOUTA */
     PDB_DAC_5AVOUT,         /* VOUTB */
@@ -91,6 +91,7 @@ typedef enum {
 #define DAC_VREF_MV         3300UL
 #define DAC_FULL_SCALE      1024
 #define DAC_VREF_V          3.3f
+
 /* LM74910 ILIM network, CH1-CH6 (NOT the 12V/5V rails: those DAC outputs drive TPS25921 ILIM).
  * I_trip = 9.83*R_SET/R_SENSE * (1.22/R_ILIM + (1.22 - V_DAC)/R_DAC)
  * With 33k/56k: I_trip = 5.891 - 1.7905*V_DAC  ->  code 0 = 5.89 A, ~5.77 mA per code,
@@ -109,9 +110,9 @@ typedef enum {
 
 /****************************** LV Charge *********************************************/
 extern TaskHandle_t lv_charge_task_handle;
-#define LV_CHARGE_DIV       5UL     /* charge voltage / PA6 voltage */
+#define LV_CHARGE_DIV       	7.56f     /* charge voltage / PA6 voltage */
 /* Macro for LV mv */
-#define LV_MV_TO_COUNTS(mv)  (((mv) * ADC_FULL_SCALE) / (LV_CHARGE_DIV * ADC_VREF_MV))
+#define LV_MV_TO_COUNTS(mv)  (((mv) * ADC_FULL_SCALE) /  ((LV_CHARGE_DIV) * ADC_VREF_MV))
 /******************************* Lamp Check Duration ************************************/
 #define LAMP_CHECK_DURATION_MS 3000U
 
@@ -122,12 +123,14 @@ extern TaskHandle_t lv_charge_task_handle;
 /*tskIDLE_PRIORITY*/
 #define CAN1_RX_TASK_PRIORITY       3
 #define CAN2_RX_TASK_PRIORITY       2
-#define LV_CHARGE_TASK_PRIO         3
-#define SHUTDOWN_LOG_TASK_PRIO      4
-#define CURRENT_LOG_TASK_PRIO       6
+#define LV_CHARGE_TASK_PRIO         7
+#define SHUTDOWN_LOG_TASK_PRIO      6
+#define CURRENT_LOG_TASK_PRIO       4
 #define PDB_CTRL_TASK_PRIO          8
 #define FLASH_SAVE_TASK_PRIO        1
 #define SLOW_TASK_PRIO              1
+#define FAN_SWEEP_TASK_PRIO         1
+#define FAN_SWEEP_PERIOD_MS         10000U  /* full up+down cycle */
 
 /* Words, not bytes! */
 #define CAN_RX_TASK_STACK           512U
@@ -136,5 +139,6 @@ extern TaskHandle_t lv_charge_task_handle;
 #define CURRENT_LOG_TASK_STACK      512U
 #define PDB_CTRL_TASK_STACK         512U
 #define FLASH_SAVE_TASK_STACK       512U
+#define FAN_SWEEP_TASK_STACK        128U
 
 #endif

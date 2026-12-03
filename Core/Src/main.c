@@ -121,6 +121,12 @@ int main(){
                 FLASH_SAVE_TASK_PRIO ,
                 &flash_task_handle);
 
+//
+//    xTaskCreate(Fan_Sweep_Task, "fan_sweep_task",
+//                FAN_SWEEP_TASK_STACK,
+//                NULL,
+//                FAN_SWEEP_TASK_PRIO,
+//                NULL);
 
     // xTaskCreate(CAN_txTask,"can1_tx");
     // xTaskCreate(CAN_txTask,"can2_tx");

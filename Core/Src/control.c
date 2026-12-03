@@ -65,7 +65,7 @@ int PDB_state_change(PDB_OP_STATE_t next_state, uint16_t new_shutdown) {
         return 0;
     }
     PDB_OP_STATE_t prev = PDB_state.op_state;
-    //if ( (prev == PDB_STATE_RUNNING && next_state ==  || )
+
     switch (next_state) {
         case PDB_STATE_CH_SHUTDOWN:
             PDB_CHANNEL_SHUTDOWN();
@@ -74,9 +74,11 @@ int PDB_state_change(PDB_OP_STATE_t next_state, uint16_t new_shutdown) {
         case PDB_STATE_INIT:
             PDB_state.op_state = PDB_STATE_STARTUP;
             PDB_STARTUP();
-            if (PDB_state.op_state == PDB_STATE_STARTUP) {     /* not if charging cut it short */
-                PDB_state.op_state = PDB_STATE_RUNNING;
-            }
+            pwm_set_duty_fan(50);
+            pump_wakeup(50);
+            PDB_state.op_state = PDB_STATE_RUNNING;
+            /* forbidden TODO change this */
+
             break;
         case PDB_STATE_IDLE:                /* LV charging: every channel off */
             PDB_CHANNEL_SHUTDOWN();
@@ -238,7 +240,6 @@ void PDB_CTRL_Task(void *params) {
     param_msg_t msg;
 
     PDB_state_change(PDB_STATE_INIT, NULL_SHUTDOWN); /* start here */
-
     for (;;) {
         if (xQueueReceive(param_queue, &msg, portMAX_DELAY) == pdTRUE) {
             uint16_t id = msg.ps.id;

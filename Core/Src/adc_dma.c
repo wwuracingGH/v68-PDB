@@ -4,7 +4,7 @@
  * Author:  WWU FSAE 
  *          Jackson Newman
  * 
- * Last Uptdated: 11/6/26
+ * Last Uptdated: 12/2/26
  *
  * Version: 0.1 v68
  *
@@ -23,6 +23,7 @@
 #include "can.h"                /* CAN_sendmessage */
 #include "canDefinitions.h"     /* PDB_LowChannels, PDB_HighChannels, PDB_Status */
 #include "flash.h"              /* pdb_settings.params.logged[] */
+#include "flash_defaults.h"     /* DEFAULT_BUS_CUR_CHARGE_LIMIT_* */
 #include "channel_control.h"    /* PDB_channel_states */
 #include "adr_led.h"
 #include "timers.h"
@@ -314,10 +315,17 @@ void adc2_awd_disarm(void) {
  * Function:
  *      When triggered do disarm awd and wake the lv_charge_task
  **********************************************************************************/
+uint16_t foo;
+uint16_t abc;
 void ADC2_IRQHandler(void) {
     BaseType_t woken = pdFALSE;
     adc2_awd_disarm();
     if (lv_charge_state == charging) {
+
+    	foo = adc2_read();
+
+    	abc = adc_read(ADC_BUS_VOLT);
+
         switch_lv_charge_state(idle);
         adc2_awd_arm();
         return;                             /* flag already cleared by disarm */
@@ -390,6 +398,11 @@ static int16_t to_i16(float x) {
     *      SG_ PD_Shutdown_Status : 32|8@1+ (1,0) [0|0] "" Vector__XXX
     *      SG_ PD_Charging_Status : 40|8@1+ (1,0) [0|0] "" Vector__XXX
     *      SG_ PD_Channel_Status : 48|8@1+ (1,0) [0|0] "" Vector__XXX
+    *
+ * 2nd Functionality:
+ * 		When LV Battery is CHARGING if the battery is fully charged
+ * 		or a positive current is present, close the LV Charge channel!
+ * 		~ Prevents overcharging,
  **********************************************************************************/
 void Current_Log_Task(void *params) {
     (void)params;
@@ -403,6 +416,14 @@ void Current_Log_Task(void *params) {
         vTaskDelayUntil(&last, pdMS_TO_TICKS(CUR_LOG_SAMPLE_MS));
         adc_snapshot(snap);
         for (uint32_t i = 0; i < PDB_NUM_CHANNELS; i++) sum[i] += snap[i];
+        uint16_t BUS_CUR = adc_read(ADC_BUS_CUR);
+
+        /* If LV_Charge curretn detection channel shutdown */
+        if ((lv_charge_state == charging && (BUS_CUR > DEFAULT_BUS_CUR_CHARGE_LIMIT_LOW)) ||
+        		(lv_charge_state == charging && (BUS_CUR < DEFAULT_BUS_CUR_CHARGE_LIMIT_HIGH))) {
+            switch_lv_charge_state(idle);
+            adc2_awd_arm();
+        }
 
         /* If we are still summing then skip the rest */
         if (++n < CUR_LOG_DECIMATE) continue;
@@ -411,11 +432,11 @@ void Current_Log_Task(void *params) {
 
         /* Average out the samples to mA */
         for (uint32_t i = 0; i < PDB_BUS_VOLT; i++) {
-            float avg = (float)sum[i] / (float)CUR_LOG_DECIMATE;
-            mA[i] = (avg - cur_zero_counts[i]) * cur_ma_per_count[i];
+            float avg = (float)sum[i] / (float)CUR_LOG_DECIMATE;		/* average */
+            mA[i] = (avg - cur_zero_counts[i]) * cur_ma_per_count[i];	/* convert to mA */
             if (i <= PDB_CH8 && !pdb_settings.params.logged[i]) mA[i] = 0.0f;
         }
-        float bus_mV = (float)sum[PDB_BUS_VOLT] / (float)CUR_LOG_DECIMATE * BUS_MV_PER_COUNT;
+        float bus_mV = ((float)sum[PDB_BUS_VOLT] / (float)CUR_LOG_DECIMATE * BUS_MV_PER_COUNT);
 
         /* CAN structs */
         PDB_LowChannels lo = {          /* 0.001 A */

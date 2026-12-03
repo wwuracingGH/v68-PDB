@@ -36,18 +36,25 @@ uint16_t thresh_low;
 /* State Machine for lv_charge */
 void switch_lv_charge_state(Charge_State_t next_state) {
     lv_charge_state = next_state;
+    Charge_State_t prev = PDB_state.charging;
+
     switch (next_state) {
         case idle:
             lv_charge_off();
             adc2_awd_set(0,thresh_low);
+            if (prev == charging) {
+                PDB_state_change(PDB_STATE_INIT, NULL_SHUTDOWN);
+            }
+
             PDB_state.charging = 0;
+
 
             break;
         case charging:
             /* Channels off BEFORE the charge path closes */
             PDB_state.charging = 1;     /* first, so a running PDB_STARTUP stops turning channels on */
             PDB_state_change(PDB_STATE_IDLE, NULL_SHUTDOWN);
-            adc2_awd_set(thresh_low, thresh_high);
+            adc2_awd_set(adc_read(ADC_BUS_VOLT)-20, thresh_high);
             lv_charge_on();
             break;
     }

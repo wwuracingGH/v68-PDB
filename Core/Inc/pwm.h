@@ -24,5 +24,7 @@ typedef struct {
 void pwm_init(void);
 void pwm_set_duty_fan(uint8_t percent);
 void pwm_set_duty_pump(uint8_t percent);
+void pump_wakeup(uint8_t percent);
+void Fan_Sweep_Task(void *params);
 
  #endif
