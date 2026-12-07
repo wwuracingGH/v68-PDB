@@ -17,6 +17,7 @@
 
 #define DEFAULT_LIMIT_CODE          762U /****************** TODO:NEEDEDEED FIX */
 #define test_lim  762U
+//CH_CFG_DELAY_NONE
 
 /********************** Channel Defaults ****************************************/
 /* LIMIT: DAC code, 0 = highest limit (~2.8 A), 1023 = lowest (~64 mA) (BE CAREFUL)
@@ -69,7 +70,7 @@
 #define DEFAULT_CH7_LAMP            0U
 
 /* Pump, no DAC */
-#define DEFAULT_CH8_DELAY           0U
+#define DEFAULT_CH8_DELAY           5000U
 #define DEFAULT_CH8_CTRL            1U
 #define DEFAULT_CH8_LOG             1U
 #define DEFAULT_CH8_LAMP            0U

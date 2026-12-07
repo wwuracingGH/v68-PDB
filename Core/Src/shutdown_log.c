@@ -206,7 +206,7 @@ void Shutdown_Log_Task(void* params) {
                 .active = e.active,
                 .state  = PDB_state.shutdown_state,
             };
-            CAN_sendmessage(FDCAN2, PDB_CANID_SHUTDOWN_TAP_LOG, sizeof log, (uint8_t *)&log);
+            CAN_sendmessage(FDCAN1, PDB_CANID_SHUTDOWN_TAP_LOG, sizeof log, (uint8_t *)&log);
         }
     }
 }

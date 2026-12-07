@@ -26,6 +26,7 @@
 #include "flash_defaults.h"     /* DEFAULT_BUS_CUR_CHARGE_LIMIT_* */
 #include "channel_control.h"    /* PDB_channel_states */
 #include "adr_led.h"
+#include "pwm.h"                /* pwm_get_duty_fan/pump */
 #include "timers.h"
 #include "queue.h"
 #include "semphr.h"
@@ -33,8 +34,8 @@
 #define ADC_VREG_DELAY_US 20UL  /* Must delay after waking from deep power-down 20us */
 #define ADC1_GPDMA_REQ    0U
 
-#define CUR_LOG_SAMPLE_MS   10U      /* loop period */
-#define CUR_LOG_DECIMATE    10U     /* samples averaged per CAN send */
+#define CUR_LOG_SAMPLE_MS   1U      /* loop period */
+#define CUR_LOG_DECIMATE    2U     /* samples averaged per CAN send */
 
 /* Scan order: index = rank-1 = slot in adc_buf. Single source of truth for SQR + adc_read */
 static const uint8_t adc_rank[ADC_NUM_CH] = {
@@ -363,11 +364,15 @@ void adc_snapshot(uint16_t out[ADC_NUM_CH]) {
 
 /* Counts -> mA for every current channel (all but BUS_VOLT), see sys_params.h */
 static const float cur_ma_per_count[PDB_BUS_VOLT] = {
-    [PDB_CH1]             = EFUSE_MA_PER_COUNT(R_IMON_CH1_OHM),
-    [PDB_CH2 ... PDB_CH6] = EFUSE_MA_PER_COUNT(R_IMON_CH2_6_OHM),
-    [PDB_CH7]             = INA240_MA_PER_COUNT,
-    [PDB_CH8]             = INA240_MA_PER_COUNT,
-    [PDB_BUS_CUR]         = INA240_MA_PER_COUNT,
+    [PDB_CH1]            = EFUSE_MA_PER_COUNT(R_IMON_CH1_OHM),
+    [PDB_CH2] 			= EFUSE_MA_PER_COUNT(R_IMON_CH2_6_OHM),
+	[PDB_CH3] 			= EFUSE_MA_PER_COUNT(R_IMON_CH2_6_OHM),
+	[PDB_CH4] 			= EFUSE_MA_PER_COUNT(R_IMON_CH2_6_OHM),
+	[PDB_CH5] 			= EFUSE_MA_PER_COUNT(R_IMON_CH2_6_OHM),
+	[PDB_CH6] 			= EFUSE_MA_PER_COUNT(R_IMON_CH2_6_OHM),
+    [PDB_CH7]            = INA240_MA_PER_COUNT(INA240_TUNER_CH7),
+    [PDB_CH8]             = INA240_MA_PER_COUNT(INA240_TUNER_CH8),
+    [PDB_BUS_CUR]         = INA240_MA_PER_COUNT(INA240_TUNER_BUS),
 };
 
 /* Count reading at 0 A. Only the bus sensor is offset (bidirectional) */
@@ -390,11 +395,11 @@ static int16_t to_i16(float x) {
  *      PD_LowChannels (CH1-4), PD_HighChannels (CH5-8) and PD_Status on CAN2.
  *      CH1-CH8 send 0 when logged[] is off for them. Bus V/I are always sent.
  *      0x300 PD_Status:
- *      	bus voltage (0.1 V),bus current (0.1 A), shutdown byte, 
+ *      	bus voltage (0.001 V),bus current (0.001 A), shutdown byte,
  *          charging flag, which channels are ON
  *      BO_ 768 PD_Status: 7 PDB
-    *      SG_ PD_LV_System_Voltage : 0|16@1- (0.1,0) [0|0] "voltage:V" Vector__XXX
-    *      SG_ PD_LV_System_Current : 16|16@1- (0.1,0) [0|0] "current:C" Vector__XXX
+    *      SG_ PD_LV_System_Voltage : 0|16@1- (0.001,0) [0|0] "voltage:V" Vector__XXX
+    *      SG_ PD_LV_System_Current : 16|16@1- (0.001,0) [0|0] "current:C" Vector__XXX
     *      SG_ PD_Shutdown_Status : 32|8@1+ (1,0) [0|0] "" Vector__XXX
     *      SG_ PD_Charging_Status : 40|8@1+ (1,0) [0|0] "" Vector__XXX
     *      SG_ PD_Channel_Status : 48|8@1+ (1,0) [0|0] "" Vector__XXX
@@ -418,7 +423,7 @@ void Current_Log_Task(void *params) {
         for (uint32_t i = 0; i < PDB_NUM_CHANNELS; i++) sum[i] += snap[i];
         uint16_t BUS_CUR = adc_read(ADC_BUS_CUR);
 
-        /* If LV_Charge curretn detection channel shutdown */
+        /* If LV_Charge current detection channel shutdown */
         if ((lv_charge_state == charging && (BUS_CUR > DEFAULT_BUS_CUR_CHARGE_LIMIT_LOW)) ||
         		(lv_charge_state == charging && (BUS_CUR < DEFAULT_BUS_CUR_CHARGE_LIMIT_HIGH))) {
             switch_lv_charge_state(idle);
@@ -450,8 +455,8 @@ void Current_Log_Task(void *params) {
         };
 
         PDB_Status st = {
-            .lv_voltage = to_i16(bus_mV / 100.0f),              /* 0.1 V */
-            .lv_current = to_i16(mA[PDB_BUS_CUR] / 100.0f),     /* 0.1 A */
+            .lv_voltage = to_i16(bus_mV),               /* 0.001 V */
+            .lv_current = to_i16(mA[PDB_BUS_CUR]),      /* 0.001 A */
             .shutdown   = (uint8_t)PDB_state.shutdown_state,
             .charging   = PDB_state.charging,
             .channels   = PDB_channel_states(),
@@ -459,6 +464,16 @@ void Current_Log_Task(void *params) {
         CAN_sendmessage(FDCAN2, PDB_CANID_LOW_CHANNELS,  sizeof lo, (uint8_t *)&lo);
         CAN_sendmessage(FDCAN2, PDB_CANID_HIGH_CHANNELS, sizeof hi, (uint8_t *)&hi);
         CAN_sendmessage(FDCAN2, PDB_CANID_STATUS,        sizeof st, (uint8_t *)&st);
+
+        /* PWM duty: on change, else every 100 ms */
+        static PDB_PWM pw_last;
+        static uint8_t pw_hb;
+        PDB_PWM pw = { .fan = pwm_get_duty_fan(), .pump = pwm_get_duty_pump() };
+        if (pw.fan != pw_last.fan || pw.pump != pw_last.pump || ++pw_hb >= 50U) {
+            CAN_sendmessage(FDCAN2, PDB_CANID_PWM, sizeof pw, (uint8_t *)&pw);
+            pw_last = pw;
+            pw_hb = 0;
+        }
 
         memset(sum, 0, sizeof sum);
         n = 0;

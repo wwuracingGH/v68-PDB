@@ -4,7 +4,7 @@
  * Author:  WWU FSAE 
  *          Jackson Newman
  * 
- * Last Uptdated: 11/6/26
+ * Last Uptdated: 12/2/26
  * 
  * Version: 0.1 v68
  * 
@@ -116,6 +116,10 @@ void pwm_set_duty_pump(uint8_t percent) {
     TIM3->CCR1 = ((PUMP_PWM_ARR + 1U) * percent) / 100U;
 }
 
+/* Duty read back from the compare registers, % */
+uint8_t pwm_get_duty_fan(void)  { return (uint8_t)((TIM2->CCR2 * 100U) / (FAN_PWM_ARR + 1U)); }
+uint8_t pwm_get_duty_pump(void) { return (uint8_t)((TIM3->CCR1 * 100U) / (PUMP_PWM_ARR + 1U)); }
+
 /**********************************************************************************
  * pump_wakeup
  * 
@@ -124,8 +128,9 @@ void pwm_set_duty_pump(uint8_t percent) {
  *      3ms must be applied to wake up the pump correctly.
  **********************************************************************************/
 void pump_wakeup(uint8_t percent) {
+    //TIM3->CCMR1 = (TIM3->CCMR1 & ~TIM_CCMR1_OC1M_Msk) | TIM_CCMR1_OC1M_2; // SET LOW
     TIM3->CCMR1 = (TIM3->CCMR1 & ~TIM_CCMR1_OC1M_Msk) | TIM_CCMR1_OC1M_2 | TIM_CCMR1_OC1M_0;
-    vTaskDelay(pdMS_TO_TICKS(5));   /* guarantees >= 4 ms high */
+    vTaskDelay(pdMS_TO_TICKS(300));   /* guarantees >= 4 ms high */
     pwm_set_duty_pump(percent);
     TIM3->CCMR1 = (TIM3->CCMR1 & ~TIM_CCMR1_OC1M_Msk) | TIM_CCMR1_OC1M_2 | TIM_CCMR1_OC1M_1;
 }
@@ -139,7 +144,7 @@ void pump_wakeup(uint8_t percent) {
  **********************************************************************************/
 void Fan_Sweep_Task(void *params) {
     (void)params;
-    const TickType_t step = pdMS_TO_TICKS(FAN_SWEEP_PERIOD_MS / 200U);  /* 200 steps per cycle */
+    const TickType_t step = pdMS_TO_TICKS(FAN_SWEEP_PERIOD_MS / 100U);  /* 200 steps per cycle */
     TickType_t last = xTaskGetTickCount();
 
     for (;;) {

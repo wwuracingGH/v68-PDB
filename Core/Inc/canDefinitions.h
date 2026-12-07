@@ -55,7 +55,8 @@ typedef uint8_t     MC_Byte;
 #define PDB_CANID_LOW_CHANNELS             0x301    /* PD_LowChannels */
 #define PDB_CANID_HIGH_CHANNELS            0x302    /* PD_HighChannels */
 #define PDB_CANID_CONTROL                  0x303    /* PD_ControlOrWhatever */
-#define PDB_CANID_SHUTDOWN_TAP_LOG         0x308    /* not in the DBC yet */
+#define PDB_CANID_PWM                      0x304    /* PD_PWM */
+#define PDB_CANID_SHUTDOWN_TAP_LOG         0x308    /* PD_ShutdownTap_Log */
 #define PDB_CANID_PARAM_REVEAL             0x310    /* PD_Param_Reveal */
 #define PDB_CANID_PARAM_CHANGE             0x311    /* PD_Param_Change */
 #define PDB_CANID_PARAM_REQUEST            0x312    /* PD_Param_Request */
@@ -411,8 +412,8 @@ VCU_CANSTRUCT {
 
 /******************************** PDB **************************************************/
 PDB_CANSTRUCT {             /* 0x300 PD_Status, 7 bytes */
-    int16_t lv_voltage;     /* PD_LV_System_Voltage, 0.1 V */
-    int16_t lv_current;     /* PD_LV_System_Current, 0.1 A */
+    int16_t lv_voltage;     /* PD_LV_System_Voltage, 0.001 V */
+    int16_t lv_current;     /* PD_LV_System_Current, 0.001 A */
     uint8_t shutdown;       /* PD_Shutdown_Status */
     uint8_t charging;       /* PD_Charging_Status */
     uint8_t channels;       /* PD_Channel_Status */
@@ -436,6 +437,11 @@ PDB_CANSTRUCT {             /* 0x303 PD_ControlOrWhatever, 8 bytes, placeholder 
     uint64_t idk;           /* PD_IDK */
 } PDB_Control;
 
+PDB_CANSTRUCT {             /* 0x304 PD_PWM, 2 bytes, sent on change + every 100 ms */
+    uint8_t fan;            /* PD_Fan_Duty, % */
+    uint8_t pump;           /* PD_Pump_Duty, % */
+} PDB_PWM;
+
 PDB_CANSTRUCT {             /* 0x311 PD_Param_Change, 6 bytes */
     uint32_t setValue;
     uint16_t id    : 15;
@@ -451,7 +457,7 @@ PDB_CANSTRUCT {             /* 0x310 PD_Param_Reveal, 6 bytes */
     uint16_t id;
 } PDB_ParamReveal;
 
-PDB_CANSTRUCT {             /* 0x308 PDB_ShutdownTap_Log, 8 bytes, not in the DBC yet */
+PDB_CANSTRUCT {             /* 0x308 PD_ShutdownTap_Log, 8 bytes */
     uint32_t tick;          /* ms since boot when it changed */
     uint8_t  sig;           /* shutdown_t that changed */
     uint8_t  active;        /* 1 = new shutdown, 0 = cleared */
@@ -463,6 +469,7 @@ _Static_assert(sizeof(PDB_Status)          == 7, "PD_Status is 7 bytes");
 _Static_assert(sizeof(PDB_LowChannels)     == 8, "PD_LowChannels is 8 bytes");
 _Static_assert(sizeof(PDB_HighChannels)    == 8, "PD_HighChannels is 8 bytes");
 _Static_assert(sizeof(PDB_Control)         == 8, "PD_ControlOrWhatever is 8 bytes");
+_Static_assert(sizeof(PDB_PWM)             == 2, "PD_PWM is 2 bytes");
 _Static_assert(sizeof(PDB_ParamSet)        == 6, "PD_Param_Change is 6 bytes");
 _Static_assert(sizeof(PDB_ParamReq)        == 2, "PD_Param_Request is 2 bytes");
 _Static_assert(sizeof(PDB_ParamReveal)     == 6, "PD_Param_Reveal is 6 bytes");

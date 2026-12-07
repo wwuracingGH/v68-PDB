@@ -4,7 +4,7 @@
  * Author:  WWU FSAE 
  *          Jackson Newman
  * 
- * Last Uptdated: 11/23/26
+ * Last Uptdated: 12/2/26
  * 
  * Version: 0.1 v68
  * 
@@ -75,7 +75,7 @@ int PDB_state_change(PDB_OP_STATE_t next_state, uint16_t new_shutdown) {
             PDB_state.op_state = PDB_STATE_STARTUP;
             PDB_STARTUP();
             pwm_set_duty_fan(50);
-            pump_wakeup(50);
+            pump_wakeup(80);
             PDB_state.op_state = PDB_STATE_RUNNING;
             /* forbidden TODO change this */
 

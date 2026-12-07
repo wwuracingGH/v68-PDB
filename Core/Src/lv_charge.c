@@ -4,7 +4,7 @@
  * Author:  WWU FSAE
  *          Jackson Newman
  *
- * Last Uptdated: 11/6/26
+ * Last Uptdated: 12/2/26
  *
  * Version: 0.1 v68
  *
@@ -43,7 +43,8 @@ void switch_lv_charge_state(Charge_State_t next_state) {
             lv_charge_off();
             adc2_awd_set(0,thresh_low);
             if (prev == charging) {
-                PDB_state_change(PDB_STATE_INIT, NULL_SHUTDOWN);
+            	PDB_state_change(PDB_STATE_INIT, NULL_SHUTDOWN);
+                //(void)PDB_state_change(PDB_STATE_INIT, NULL_SHUTDOWN);
             }
 
             PDB_state.charging = 0;

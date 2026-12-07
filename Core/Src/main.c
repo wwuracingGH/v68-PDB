@@ -8,11 +8,35 @@
  *          Joey Florent
  *          Nicole Swierstra
  *
- * Last Uptdated: 11/28/26
+ * Last Uptdated: 12/2/26
  *
  * Version: 0.1 v68
  *
  * Function:
+ * Grep "void ADC2_IRQHandler|switch_lv_charge_state\(idle\)|prev == charging|Charge_State_t prev|case PDB_STATE_INIT|PDB_STARTUP\(\);|pump_wakeup\(50\)|^void PDB_STARTUP|^void pump_wakeup|vTaskDelay\(" (in Core/Src)
+17 lines of output
+The bug isn't triggered right now. A second bug, the comparison that is always false, prevents it from running. It will appear as soon as you fix that comparison.
+
+The call path
+ADC2 watchdog interrupt fires while charging, at adc_dma.c:320. The handler calls switch_lv_charge_state(idle) at adc_dma.c:329. This code runs inside the ISR.
+switch_lv_charge_state(idle) checks if (prev == charging) at lv_charge.c:45 and calls PDB_state_change(PDB_STATE_INIT, ...). It's still inside the ISR.
+PDB_state_change, in the PDB_STATE_INIT case at control.c:74-78, calls:
+PDB_STARTUP(), which calls vTaskDelay() at channel_control.c:281
+pump_wakeup(50), which calls vTaskDelay() at pwm.c:128
+vTaskDelay blocks the calling task, but an ISR isn't a task, so there is nothing to put to sleep. The result is undefined. At best the delays are skipped and every channel turns on at once, losing your startup sequencing and inrush protection. At worst it corrupts the scheduler or causes a HardFault. Either way, the interrupt would run for the length of the whole startup sequence.
+
+Why it isn't happening now
+At lv_charge.c:39, prev is set from PDB_state.charging, which is only ever 0 or 1. The enum value charging is 2 (idle=0, init=1, charging=2). So prev == charging is never true, and the restart branch never runs. That's the first bug: channels never come back on after charging ends. Changing it to if (prev) would fix the channels and immediately expose the ISR crash.
+
+The other path
+adc_dma.c:424 also calls switch_lv_charge_state(idle), from Current_Log_Task. That's a task, so it won't crash. But the whole startup sequence would then run inside the logging task, and current and status messages would stop for the length of all your channel delays.
+
+The fix
+Neither caller should run the restart itself. They should only notify PDB_CTRL_Task, which already owns startup and runs at the highest priority:
+
+In switch_lv_charge_state(idle): turn charging off, reset the analog watchdog window, then post a "charge ended" event to PDB_CTRL_Task. Use xTaskNotifyFromISR from the ISR and xTaskNotify from the task.
+In PDB_CTRL_Task: wait on both the param queue and that notification, and call PDB_state_change(PDB_STATE_INIT, ...) when it arrives.
+This is the "one owner of state, others send it events" pattern from the Waterloo comparison. I can make the change if you want. It touches lv_charge.c, control.c and the CTRL task's wait loop.
  *    Current goals:
  *          Config
  *          lv_charge
@@ -121,12 +145,12 @@ int main(){
                 FLASH_SAVE_TASK_PRIO ,
                 &flash_task_handle);
 
-//
-//    xTaskCreate(Fan_Sweep_Task, "fan_sweep_task",
-//                FAN_SWEEP_TASK_STACK,
-//                NULL,
-//                FAN_SWEEP_TASK_PRIO,
-//                NULL);
+
+    xTaskCreate(Fan_Sweep_Task, "fan_sweep_task",
+                FAN_SWEEP_TASK_STACK,
+                NULL,
+                FAN_SWEEP_TASK_PRIO,
+                NULL);
 
     // xTaskCreate(CAN_txTask,"can1_tx");
     // xTaskCreate(CAN_txTask,"can2_tx");

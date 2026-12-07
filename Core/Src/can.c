@@ -218,7 +218,7 @@ void CAN_sendmessage(FDCAN_GlobalTypeDef* FDCAN, uint16_t id, uint8_t length, ui
      * If time out, release mutex and return.
      */
     int timeout = 100000;
-    while ((FDCAN->TXFQS & FDCAN_TXFQS_TFQF_Msk) && timeout) timeout--;
+    while ((FDCAN->TXFQS & FDCAN_TXFQS_TFQF_Msk) && timeout) timeout--;	// IF TIME OUT HERE IT KILLS IT
     if (FDCAN->TXFQS & FDCAN_TXFQS_TFQF_Msk) {
         xSemaphoreGive(lock);
         return;

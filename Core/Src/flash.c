@@ -352,7 +352,8 @@ void FLASH_Save_Task(void* params) {
         int status = settings_save();
 
         if (status != 0) {
-            /* TODO: FUBAR */
+            //TODO: send can error message
+            //CAN_sendmessage(FDCAN2,  Flash error,  sizeof status, (uint8_t *)&lo);
         }
     }
 

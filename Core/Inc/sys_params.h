@@ -4,7 +4,7 @@
  * Author:  WWU FSAE 
  *          Jackson Newman
  * 
- * Last Uptdated: 11/9/26
+ * Last Uptdated: 12/2/26
  *
  * Version: 0.1 v68
  * 
@@ -36,6 +36,13 @@ typedef enum {
     PDB_BUS_VOLT = 9,
     PDB_NUM_CHANNELS            /* count (10), keep last */
 } PDB_Channel_t;
+/***************************** Channel Tuners ******************************************/
+/* Tuners: shunt/gain tolerance correction */
+#define LV_CHARGE_DIV_TUNER       	0.06f    	/* Div + offset */
+#define BUS_VDIV_TUNER				0.07f		/* Div + offset */
+#define INA240_TUNER_CH7       	 	1.000f
+#define INA240_TUNER_CH8        		0.950f
+#define INA240_TUNER_BUS        		0.94f
 
 /******************************** ADC **************************************************/
 #define ADC_QUANT4          4U
@@ -61,16 +68,17 @@ typedef enum {
  *   CH7/CH8: VS = 5V, REF1/REF2 grounded -> 0 A = 0 V, unidirectional, 66 A full scale
  *   BUS:     VS = 3V3 (same rail as VREF+), REF1 = VS, REF2 = GND -> 0 A = VS/2,
  *            bidirectional +-33 A, zero is exactly half scale (ratiometric) */
+
 #define INA240_GAIN             100.0f
 #define R_SENSE_INA_OHM         0.0005f
-#define INA240_MA_PER_COUNT     (ADC_MV_PER_COUNT / (INA240_GAIN * R_SENSE_INA_OHM))
+#define INA240_MA_PER_COUNT(tuner) ((tuner) * ADC_MV_PER_COUNT / (INA240_GAIN * R_SENSE_INA_OHM))
 #define INA240_BUS_REF_COUNTS   ((float)ADC_FULL_SCALE / 2.0f)
-#define BUS_MA_TO_COUNTS(mA)  (INA240_BUS_REF_COUNTS + (mA) / INA240_MA_PER_COUNT)
+#define BUS_MA_TO_COUNTS(mA)  (INA240_BUS_REF_COUNTS + (mA) / INA240_MA_PER_COUNT(INA240_TUNER_BUS))
 
 
 /* BUS_VOLT: R5 6.5k over R7 1k (divide by 7.5) -> 6.04 mV/count, 24.75 V full scale */
 /* Note: due to the resistor tolerances DIV must be calculated by observing ADC outputs */
-#define BUS_VDIV                (7.57)
+#define BUS_VDIV                7.5f + BUS_VDIV_TUNER
 #define BUS_MV_PER_COUNT        (ADC_MV_PER_COUNT * BUS_VDIV)
 
 /******************************** DAC (DAC53608) ******************************************/
@@ -110,7 +118,8 @@ typedef enum {
 
 /****************************** LV Charge *********************************************/
 extern TaskHandle_t lv_charge_task_handle;
-#define LV_CHARGE_DIV       	7.56f     /* charge voltage / PA6 voltage */
+
+#define LV_CHARGE_DIV				7.5f + LV_CHARGE_DIV_TUNER
 /* Macro for LV mv */
 #define LV_MV_TO_COUNTS(mv)  (((mv) * ADC_FULL_SCALE) /  ((LV_CHARGE_DIV) * ADC_VREF_MV))
 /******************************* Lamp Check Duration ************************************/
