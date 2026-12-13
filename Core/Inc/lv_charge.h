@@ -4,7 +4,7 @@
  * Author:  WWU FSAE 
  *          Jackson Newman
  * 
- * Last Uptdated: 11/29/26
+ * Last Uptdated: 12/13/29/26
  *
  * Version: 0.1 v68
  *
@@ -26,6 +26,7 @@ void lv_charge_on(void);
 void lv_charge_off(void);
 void LV_Charge_Task(void *params);
 void switch_lv_charge_state(Charge_State_t next_state);
+void LV_Charge_Settle_Task(void *params);
 
 extern volatile Charge_State_t lv_charge_state;
 

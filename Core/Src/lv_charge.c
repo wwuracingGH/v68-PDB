@@ -4,7 +4,7 @@
  * Author:  WWU FSAE
  *          Jackson Newman
  *
- * Last Uptdated: 12/2/26
+ * Last Uptdated: 12/13/26
  *
  * Version: 0.1 v68
  *
@@ -12,6 +12,7 @@
  *      Allows the LV battery to charge if 14-14.6V is present on its terminals
  **********************************************************************************/
 #include "lv_charge.h"
+#include "stm32h5xx.h"      /* __get_PRIMASK / __disable_irq */
 #include "main.h"
 #include "sys_params.h"
 #include "channel_control.h"
@@ -21,12 +22,6 @@
 #include "FreeRTOS.h"
 #include "task.h"
 
-/* steps = 3.3/2^12 = 0.81 mv
- * voltage divider 1.5/7.5 = 0.2
- * desired voltage 3v * 0.2 = 0.6
- * 0.6v / steps =  740.7407
- *  */
-
 volatile Charge_State_t lv_charge_state;
 TaskHandle_t lv_charge_task_handle;
 
@@ -34,28 +29,30 @@ uint16_t thresh_high;
 uint16_t thresh_low;
 
 /* State Machine for lv_charge */
+/* Called from LV_Charge_Task, Current_Log_Task and ADC2_IRQHandler */
 void switch_lv_charge_state(Charge_State_t next_state) {
+    /* Read + swap atomically: the ISR and Current_Log_Task can both end charging,
+     * only the first one sees prev == charging and asks for the restart */
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    Charge_State_t prev = lv_charge_state;
     lv_charge_state = next_state;
-    Charge_State_t prev = PDB_state.charging;
+    __set_PRIMASK(primask);
 
     switch (next_state) {
         case idle:
             lv_charge_off();
             adc2_awd_set(0,thresh_low);
+            PDB_state.charging = 0;     /* before the restart, or PDB_STARTUP stops at the first channel */
             if (prev == charging) {
-            	PDB_state_change(PDB_STATE_INIT, NULL_SHUTDOWN);
-                //(void)PDB_state_change(PDB_STATE_INIT, NULL_SHUTDOWN);
+                PDB_charge_ended();     /* PDB_CTRL_Task runs the startup, never here (may be an ISR) */
             }
-
-            PDB_state.charging = 0;
-
-
             break;
         case charging:
             /* Channels off BEFORE the charge path closes */
             PDB_state.charging = 1;     /* first, so a running PDB_STARTUP stops turning channels on */
             PDB_state_change(PDB_STATE_IDLE, NULL_SHUTDOWN);
-            adc2_awd_set(adc_read(ADC_BUS_VOLT)-20, thresh_high);
+            adc2_awd_set(adc_read(ADC_BUS_VOLT)-20, thresh_high);	 /* set the thresh to the current Battery V -120mV */
             lv_charge_on();
             break;
     }
@@ -84,7 +81,11 @@ void lv_charge_on() {
 void lv_charge_off() {
     PDB_CHANNEL_CTRL_REQ(PDB_CHARGE_CTRL, 0);
 }
-
+void LV_Charge_Settle_Task(void *params) {
+	/* want this task to be turned on when start charging, wait 100 ms then start checking
+	 * every 10 ms if the current is out of range, if the charging is turned of cancel wait and turn off task
+	 * and reset */
+}
 /**********************************************************************************
  * LV_Charge_Task
  *
@@ -134,9 +135,5 @@ void LV_Charge_Task(void *params) {
             vTaskDelay(pdMS_TO_TICKS(10));
             adc2_awd_arm();
         }
-        // else {
-        //     switch_lv_charge_state(idle);
-        //     adc2_awd_arm();
-        // }
     }
 }

@@ -50,7 +50,7 @@
 #define DEFAULT_CH4_LOG             1U
 #define DEFAULT_CH4_LAMP            0U
 
-#define DEFAULT_CH5_LIMIT           497U
+#define DEFAULT_CH5_LIMIT           362U
 #define DEFAULT_CH5_DELAY           700U
 #define DEFAULT_CH5_CTRL            1U
 #define DEFAULT_CH5_LOG             1U
@@ -80,9 +80,9 @@
 #define DEFAULT_CHARGE_LOG          0U
 
 /************************ Rail Current Limit Defaults *****************************/
-/* CH0 rail limits, DAC code (TODO: real limits) */
-#define DEFAULT_12V_LIMIT           938U
-#define DEFAULT_5V_LIMIT            938U
+/* CH0 rail limits in mA, 386-1544 mA*/
+#define DEFAULT_12V_LIMIT           RAIL_MA_TO_DAC_COUNTS(1000.0f, RAIL_TUNER_12V)  /* 984 */
+#define DEFAULT_5V_LIMIT            RAIL_MA_TO_DAC_COUNTS(1000.0f, RAIL_TUNER_5V)   /* 542 */
 
 /************************ Default LV_Thresholds ***********************************/
 /* LV charge window 14.0-14.6 V, in ADC2 counts */

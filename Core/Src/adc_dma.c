@@ -34,8 +34,9 @@
 #define ADC_VREG_DELAY_US 20UL  /* Must delay after waking from deep power-down 20us */
 #define ADC1_GPDMA_REQ    0U
 
-#define CUR_LOG_SAMPLE_MS   1U      /* loop period */
-#define CUR_LOG_DECIMATE    2U     /* samples averaged per CAN send */
+#define CUR_LOG_SAMPLE_MS   10U      /* loop period */
+#define CUR_LOG_DECIMATE    1     /* samples averaged per CAN send */
+#define CHARGE_CUR_SETTLE_MS 100U    /* ignore the bus current check this long after charging starts */
 
 /* Scan order: index = rank-1 = slot in adc_buf. Single source of truth for SQR + adc_read */
 static const uint8_t adc_rank[ADC_NUM_CH] = {
@@ -48,8 +49,7 @@ static const uint8_t adc_rank[ADC_NUM_CH] = {
 static volatile uint16_t adc_buf[ADC_NUM_CH];
 
 /* GPDMA has no circular bit: one linked-list node that points at itself reloads
- * block size + dest address each time the block finishes. Node layout follows CLLR flags
- * (in register order): CBR1, CDAR, CLLR */
+ * block size + dest address each time the block finishes. */
 static uint32_t adc_ll_node[3] __attribute__((aligned(4)));
 
 /**********************************************************************************
@@ -316,17 +316,10 @@ void adc2_awd_disarm(void) {
  * Function:
  *      When triggered do disarm awd and wake the lv_charge_task
  **********************************************************************************/
-uint16_t foo;
-uint16_t abc;
 void ADC2_IRQHandler(void) {
     BaseType_t woken = pdFALSE;
     adc2_awd_disarm();
     if (lv_charge_state == charging) {
-
-    	foo = adc2_read();
-
-    	abc = adc_read(ADC_BUS_VOLT);
-
         switch_lv_charge_state(idle);
         adc2_awd_arm();
         return;                             /* flag already cleared by disarm */
@@ -416,16 +409,21 @@ void Current_Log_Task(void *params) {
     uint16_t snap[PDB_NUM_CHANNELS];
     float    mA[PDB_BUS_VOLT];
     uint8_t  n = 0;
+    uint8_t  settle = 0;
 
     for (;;) {
         vTaskDelayUntil(&last, pdMS_TO_TICKS(CUR_LOG_SAMPLE_MS));
         adc_snapshot(snap);
+        
         for (uint32_t i = 0; i < PDB_NUM_CHANNELS; i++) sum[i] += snap[i];
         uint16_t BUS_CUR = adc_read(ADC_BUS_CUR);
 
-        /* If LV_Charge current detection channel shutdown */
-        if ((lv_charge_state == charging && (BUS_CUR > DEFAULT_BUS_CUR_CHARGE_LIMIT_LOW)) ||
-        		(lv_charge_state == charging && (BUS_CUR < DEFAULT_BUS_CUR_CHARGE_LIMIT_HIGH))) {
+        /* LV charge current check: wait CHARGE_CUR_SETTLE_MS after charging starts, then every sample */
+        if (lv_charge_state != charging) {
+            settle = 0;
+        } else if (settle < CHARGE_CUR_SETTLE_MS) {
+            settle++;                       /* one loop = 1 ms */
+        } else if (BUS_CUR > DEFAULT_BUS_CUR_CHARGE_LIMIT_LOW || BUS_CUR < DEFAULT_BUS_CUR_CHARGE_LIMIT_HIGH) {
             switch_lv_charge_state(idle);
             adc2_awd_arm();
         }

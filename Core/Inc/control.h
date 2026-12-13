@@ -40,5 +40,6 @@ extern volatile PDB_STATE_t PDB_state;
 int PDB_state_change(PDB_OP_STATE_t next_state, uint16_t new_shutdown);
 void Shared_processCAN(CAN_Message_t *msg);
 void PDB_CTRL_Task(void *params);
+void PDB_charge_ended(void);
 void control_init(void);
 #endif

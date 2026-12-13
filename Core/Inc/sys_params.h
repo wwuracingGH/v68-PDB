@@ -41,8 +41,10 @@ typedef enum {
 #define LV_CHARGE_DIV_TUNER       	0.06f    	/* Div + offset */
 #define BUS_VDIV_TUNER				0.07f		/* Div + offset */
 #define INA240_TUNER_CH7       	 	1.000f
-#define INA240_TUNER_CH8        		0.950f
-#define INA240_TUNER_BUS        		0.94f
+#define INA240_TUNER_CH8        	0.950f
+#define INA240_TUNER_BUS        	0.94f
+#define RAIL_TUNER_12V              1.000f      /* TPS25921A gain */
+#define RAIL_TUNER_5V               1.000f      /* TPS25921A gain */
 
 /******************************** ADC **************************************************/
 #define ADC_QUANT4          4U
@@ -116,12 +118,33 @@ typedef enum {
                                 - (0.001f * (mA) * R_SENSE_OHM)         \
                                 / (CS_GAIN * R_SET_OHM))))
 
+/* TPS25921A ILIM network, 12V (VOUTA) and 5V (VOUTB) rails. Higher code = HIGHER limit.
+ *   I_LIM = 1.073 * (I_BIAS * (R_G || R_D) + V_DAC * R_G / (R_G + R_D)) - 0.018   [A, V]
+ *   V_DAC = (I_LIM + 0.018) / 1.073 * (1 + R_D/R_G) - I_BIAS * R_D
+ * R_G = 56k ILIM to GND (R45 / R51), R_D = 115k + 100 Ohm series, DAC to ILIM.
+ * 
+ * 386 mA at code 0, 1544 mA at code 1023. 1.132 mA per code. */
+#define RAIL_R_G_OHM            56000.0f
+#define RAIL_R_D_OHM            115100.0f
+#define RAIL_I_BIAS_A           10e-6f      /* ILIM pin bias current */
+#define RAIL_ILIM_GAIN_MA_PER_V 1073.0f     /* mA per V at the ILIM pin */
+#define RAIL_ILIM_OFFSET_MA     18.0f
+#define RAIL_DIV_RATIO          (RAIL_R_G_OHM / (RAIL_R_G_OHM + RAIL_R_D_OHM))
+#define RAIL_R_PAR_OHM          ((RAIL_R_G_OHM * RAIL_R_D_OHM) / (RAIL_R_G_OHM + RAIL_R_D_OHM))
+#define RAIL_MA_TO_DAC_COUNTS(mA, tuner) ((DAC_FULL_SCALE / DAC_VREF_V)        \
+                                * ((((mA) + RAIL_ILIM_OFFSET_MA)                     \
+                                / ((tuner) * RAIL_ILIM_GAIN_MA_PER_V)                \
+                                - RAIL_I_BIAS_A * RAIL_R_PAR_OHM)                    \
+                                / RAIL_DIV_RATIO) + 0.5f)
+
 /****************************** LV Charge *********************************************/
 extern TaskHandle_t lv_charge_task_handle;
+extern TaskHandle_t pdb_ctrl_task_handle;
 
 #define LV_CHARGE_DIV				7.5f + LV_CHARGE_DIV_TUNER
 /* Macro for LV mv */
 #define LV_MV_TO_COUNTS(mv)  (((mv) * ADC_FULL_SCALE) /  ((LV_CHARGE_DIV) * ADC_VREF_MV))
+#define LV_CHARGE_SETTLE_MS 100U
 /******************************* Lamp Check Duration ************************************/
 #define LAMP_CHECK_DURATION_MS 3000U
 
@@ -139,7 +162,11 @@ extern TaskHandle_t lv_charge_task_handle;
 #define FLASH_SAVE_TASK_PRIO        1
 #define SLOW_TASK_PRIO              1
 #define FAN_SWEEP_TASK_PRIO         1
+
+
+/* Timer Tasks */
 #define FAN_SWEEP_PERIOD_MS         10000U  /* full up+down cycle */
+#define LV_CHARGE_SETTLE_TIME       10000U
 
 /* Words, not bytes! */
 #define CAN_RX_TASK_STACK           512U

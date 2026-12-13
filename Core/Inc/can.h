@@ -16,8 +16,8 @@
 #include "FreeRTOS.h"
 #include "config.h"
 
-#define CAN1_BAUD 500000UL  /*Reversed in rev A*/
-#define CAN2_BAUD 250000UL
+#define CAN1_BAUD 1000000UL  /*Reversed in rev A*/
+#define CAN2_BAUD 1000000UL
 
 /* FDCAN kernel clock = 16 MHz HSE (config.c). Nominal bit = 16 time quanta at both rates:
  * sync 1 + TSEG1 13 + TSEG2 2 -> sample point 87.5% (CiA recommendation), resync jump 2 tq */
@@ -62,6 +62,7 @@ int CAN_bytesFromDLC(int dlc);
 int CAN_DLCFromBytes(int bytes);
 void CAN_rxTask(void* params);
 uint32_t CAN_rxDropped(uint16_t bus);
+uint32_t CAN_txDropped(uint16_t bus);   /* frames dropped because that bus's TX FIFO was full */
 bool CAN_getMessage(uint16_t bus, CAN_Message_t* msg, TickType_t wait);
 
 #endif

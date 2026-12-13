@@ -41,6 +41,10 @@ TaskHandle_t pdb_ctrl_task_handle;
 
 #define PARAM_QUEUE_LEN     8U
 
+/* PDB_CTRL_Task notification bits */
+#define CTRL_EVT_PARAM          (1U << 0)   /* param_queue has a message */
+#define CTRL_EVT_CHARGE_END     (1U << 1)   /* LV charging ended, restart the channels */
+
 /* Param change reply, PDB_ParamReveal. Param IDs are 15 bits, so bit 15 of the
  * reply ID flags an error and setValue carries the code instead of a value. */
 #define PARAM_REVEAL_ERR        (0x8000U)
@@ -117,6 +121,8 @@ void Shared_processCAN(CAN_Message_t *msg) {
         memcpy(&m.ps, msg->data, sizeof m.ps);
         if (xQueueSend(param_queue, &m, 0) != pdTRUE) {
             param_dropped++;
+        } else if (pdb_ctrl_task_handle != NULL) {
+            xTaskNotify(pdb_ctrl_task_handle, CTRL_EVT_PARAM, eSetBits);
         }
         break;
     }
@@ -223,6 +229,27 @@ static void param_reply(CAN_Bus_t bus, uint16_t id, uint32_t value) {
                     PDB_CANID_PARAM_REVEAL, sizeof rv, (uint8_t *)&rv);
 }
 
+/**********************************************************************************
+ * PDB_charge_ended
+ *
+ * Function:
+ *      Tells PDB_CTRL_Task that LV charging ended so it restarts the channels.
+ *      Safe from tasks and ISRs. The restart can't run in the caller: PDB_STARTUP
+ *      blocks with vTaskDelay (illegal in an ISR, stalls logging in Current_Log_Task).
+ **********************************************************************************/
+void PDB_charge_ended(void) {
+    if (pdb_ctrl_task_handle == NULL) {
+        return;
+    }
+    if (xPortIsInsideInterrupt()) {
+        BaseType_t woken = pdFALSE;
+        xTaskNotifyFromISR(pdb_ctrl_task_handle, CTRL_EVT_CHARGE_END, eSetBits, &woken);
+        portYIELD_FROM_ISR(woken);
+    } else {
+        xTaskNotify(pdb_ctrl_task_handle, CTRL_EVT_CHARGE_END, eSetBits);
+    }
+}
+
 /********************************** FreeRTOS Tasks ********************************/
 
 /**********************************************************************************
@@ -233,15 +260,26 @@ static void param_reply(CAN_Bus_t bus, uint16_t id, uint32_t value) {
  *      
  *      CanRxTask-> Shared_processCAN-> PDB_CTRL_Task-> param_change...
  *      -> make the requested changes
- *      
+ *
+ *      Wakes on task notification bits: CTRL_EVT_PARAM (param_queue has messages)
+ *      and CTRL_EVT_CHARGE_END (LV charging ended, run the startup sequence again).
  **********************************************************************************/
 void PDB_CTRL_Task(void *params) {
     (void)params;
     param_msg_t msg;
+    uint32_t    evt;
 
     PDB_state_change(PDB_STATE_INIT, NULL_SHUTDOWN); /* start here */
     for (;;) {
-        if (xQueueReceive(param_queue, &msg, portMAX_DELAY) == pdTRUE) {
+        xTaskNotifyWait(0, UINT32_MAX, &evt, portMAX_DELAY);
+
+        /* Charging may have started again since the event was sent */
+        if ((evt & CTRL_EVT_CHARGE_END) && !PDB_state.charging) {
+            PDB_state_change(PDB_STATE_INIT, NULL_SHUTDOWN);
+        }
+
+        /* Drain every queued param, not just one per notification */
+        while (xQueueReceive(param_queue, &msg, 0) == pdTRUE) {
             uint16_t id = msg.ps.id;
 
             /* Set RAM, unknown ID never reaches flash or hardware */

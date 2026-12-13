@@ -28,6 +28,7 @@
 static QueueHandle_t rx_queue[CAN_NUM_BUSES];   /* Two Queue Handles */
 static SemaphoreHandle_t tx_mutex[CAN_NUM_BUSES];
 static volatile uint32_t rx_dropped[CAN_NUM_BUSES];
+static volatile uint32_t tx_dropped[CAN_NUM_BUSES];  /* frames dropped because TX FIFO was full */
 static bool startup = true;
 
 __attribute__((weak)) void Shared_processCAN(CAN_Message_t* msg) { (void)msg; }
@@ -193,36 +194,32 @@ int CAN_DLCFromBytes(int bytes) {
 
 /* FreeRTOS */
 void CAN_sendmessage(FDCAN_GlobalTypeDef* FDCAN, uint16_t id, uint8_t length, uint8_t* data) {
-    SemaphoreHandle_t lock; /* Mutex Selector */
+    CAN_Bus_t bus;
 
-    /* Select which mutex */
+    /* Select which bus */
     if (FDCAN == FDCAN1) {
-        lock = tx_mutex[CAN1_BUS];
-    } else if (FDCAN ==FDCAN2) {
-        lock = tx_mutex[CAN2_BUS];
+        bus = CAN1_BUS;
+    } else if (FDCAN == FDCAN2) {
+        bus = CAN2_BUS;
     } else {
         return;
     }
+    SemaphoreHandle_t lock = tx_mutex[bus];
 
-    /* 
-     * Take one of the mutexs if failed to acquire bail 
-     * xSemaphoreTake outputs a BaseType_t of pdTRUE or pdFALSE
-     * which equates to mutex acquired or failed to acquire mutex
+    /*
+     * Take one of the mutexs if failed to acquire bail
      */
     if (xSemaphoreTake(lock, CAN_TX_LOCK_WAIT) != pdTRUE) return;
-    
+
     /*
-     * FDCAN->TXFQS & FDCAN_TXFQS_TFQF_Msk:
-     * Tx FIFO/QUEUE Status Reg the mask looks at only the FIFO/QUEUE FULL
-     * bit. Waits for the queue to not be full then exits.
-     * If time out, release mutex and return.
+     * If the TX FIFO is full, increment the dropped counter and bail.
      */
-    int timeout = 100000;
-    while ((FDCAN->TXFQS & FDCAN_TXFQS_TFQF_Msk) && timeout) timeout--;	// IF TIME OUT HERE IT KILLS IT
     if (FDCAN->TXFQS & FDCAN_TXFQS_TFQF_Msk) {
+        tx_dropped[bus]++;
         xSemaphoreGive(lock);
         return;
     }
+
     /* first open buffer slot */
     int j = (FDCAN->TXFQS & FDCAN_TXFQS_TFQPI_Msk) >> FDCAN_TXFQS_TFQPI_Pos;
 
@@ -233,6 +230,7 @@ void CAN_sendmessage(FDCAN_GlobalTypeDef* FDCAN, uint16_t id, uint8_t length, ui
     msg->H0 = 0; /* 11 bit ID goes to T0 */
     msg->H0 |= ((uint32_t)id << FDCAN_TXBH0_STDID_Pos); /* STDID */
 
+    /* Copy through a local buffer: never reads past the caller's data, no unaligned loads */
     uint8_t buf[8] = {0};
     if (length > 8) length = 8;
     memcpy(buf, data, length);
@@ -337,6 +335,9 @@ uint32_t CAN_rxDropped(uint16_t bus) {
     return rx_dropped[bus];
 }
 
+uint32_t CAN_txDropped(uint16_t bus) {
+    return tx_dropped[bus];
+}
 /******************************* FreeRTOS *****************************************/
 
 /*******************************************************************************
