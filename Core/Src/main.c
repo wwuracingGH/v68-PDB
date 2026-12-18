@@ -64,9 +64,6 @@ int main(){
     control_init();     /* param_queue, before the CAN rx tasks can use it */
     adc1_start();
     adc2_start();
-    adr_led_set_all(85,85,255);   /* T   nn EST: pure blue, sent by Current_Log_Task */
-    adr_led_update();
-   // adr_led_set(uint8_t idx, uint8_t r, uint8_t g, uint8_t b)
 
     xTaskCreate(LV_Charge_Task,
                 "lv_charge",
@@ -115,6 +112,14 @@ int main(){
                 NULL,
                 FAN_SWEEP_TASK_PRIO,
                 NULL);
+
+    if (xTaskCreate(ADR_LED_Task, "adr_led_task",
+                    ADR_LED_TASK_STACK,
+                    NULL,
+                    ADR_LED_TASK_PRIO,
+                    NULL) != pdPASS) {
+        Error_Handler();
+    }
 
     lamp_check_timer = xTimerCreate("lamp_check",
                                 pdMS_TO_TICKS(LAMP_CHECK_DURATION_MS),

@@ -431,8 +431,6 @@ void Current_Log_Task(void *params) {
         /* If we are still summing then skip the rest */
         if (++n < CUR_LOG_DECIMATE) continue;
 
-        //adr_led_update();   /* TEST: resend the LED buffer every log period */
-
         /* Average out the samples to mA */
         for (uint32_t i = 0; i < PDB_BUS_VOLT; i++) {
             float avg = (float)sum[i] / (float)CUR_LOG_DECIMATE;		/* average */
@@ -459,6 +457,7 @@ void Current_Log_Task(void *params) {
             .charging   = PDB_state.charging,
             .channels   = PDB_channel_states(),
         };
+        adr_led_publish_status(&st);
         CAN_sendmessage(FDCAN2, PDB_CANID_LOW_CHANNELS,  sizeof lo, (uint8_t *)&lo);
         CAN_sendmessage(FDCAN2, PDB_CANID_HIGH_CHANNELS, sizeof hi, (uint8_t *)&hi);
         CAN_sendmessage(FDCAN2, PDB_CANID_STATUS,        sizeof st, (uint8_t *)&st);

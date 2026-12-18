@@ -162,6 +162,7 @@ extern TaskHandle_t pdb_ctrl_task_handle;
 #define FLASH_SAVE_TASK_PRIO        1
 #define SLOW_TASK_PRIO              1
 #define FAN_SWEEP_TASK_PRIO         1
+#define ADR_LED_TASK_PRIO			1
 
 
 /* Timer Tasks */
@@ -176,5 +177,6 @@ extern TaskHandle_t pdb_ctrl_task_handle;
 #define PDB_CTRL_TASK_STACK         512U
 #define FLASH_SAVE_TASK_STACK       512U
 #define FAN_SWEEP_TASK_STACK        128U
+#define ADR_LED_TASK_STACK          256U
 
 #endif
