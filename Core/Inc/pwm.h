@@ -28,5 +28,6 @@ uint8_t pwm_get_duty_fan(void);
 uint8_t pwm_get_duty_pump(void);
 void pump_wakeup(uint8_t percent);
 void Fan_Sweep_Task(void *params);
+void Pump_Sweep_Task(void *params);
 
  #endif

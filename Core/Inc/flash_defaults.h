@@ -95,8 +95,8 @@
 #define DEFAULT_BUS_CUR_CHARGE_LIMIT_HIGH	BUS_MA_TO_COUNTS(-2500) /*-2A*/
 
 #define DEFAULT_FAN_PWM_FREQ        500U
-#define DEFAULT_FAN_PWM             75U
-#define DEFAULT_PUMP_PWM            100U
+#define DEFAULT_FAN_PWM             50U
+#define DEFAULT_PUMP_PWM            80U
 
 #define DEFAULT_ADC_SAMPLE_US       100U
 #define DEFAULT_ADC_OVERSAMPLE      16U

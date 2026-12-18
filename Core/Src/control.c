@@ -78,8 +78,8 @@ int PDB_state_change(PDB_OP_STATE_t next_state, uint16_t new_shutdown) {
         case PDB_STATE_INIT:
             PDB_state.op_state = PDB_STATE_STARTUP;
             PDB_STARTUP();
-            pwm_set_duty_fan(50);
-            pump_wakeup(80);
+            pwm_set_duty_fan((uint8_t)pdb_settings.params.fan_pwm_duty);
+            pump_wakeup((uint8_t)pdb_settings.params.pump_pwm_duty);
             PDB_state.op_state = PDB_STATE_RUNNING;
             /* forbidden TODO change this */
 

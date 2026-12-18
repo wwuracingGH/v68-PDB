@@ -162,11 +162,15 @@ extern TaskHandle_t pdb_ctrl_task_handle;
 #define FLASH_SAVE_TASK_PRIO        1
 #define SLOW_TASK_PRIO              1
 #define FAN_SWEEP_TASK_PRIO         1
+#define PUMP_SWEEP_TASK_PRIO        1
 #define ADR_LED_TASK_PRIO			1
 
 
 /* Timer Tasks */
-#define FAN_SWEEP_PERIOD_MS         10000U  /* full up+down cycle */
+#define FAN_SWEEP_PERIOD_MS         10000U  /* One ramp; full up+down cycle is twice this. */
+#define PUMP_SWEEP_PERIOD_MS        FAN_SWEEP_PERIOD_MS
+#define PUMP_SWEEP_MIN_DUTY         13U
+#define PUMP_SWEEP_MAX_DUTY         90U
 #define LV_CHARGE_SETTLE_TIME       10000U
 
 /* Words, not bytes! */
@@ -177,6 +181,7 @@ extern TaskHandle_t pdb_ctrl_task_handle;
 #define PDB_CTRL_TASK_STACK         512U
 #define FLASH_SAVE_TASK_STACK       512U
 #define FAN_SWEEP_TASK_STACK        128U
+#define PUMP_SWEEP_TASK_STACK       128U
 #define ADR_LED_TASK_STACK          256U
 
 #endif

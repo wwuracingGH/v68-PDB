@@ -113,6 +113,14 @@ int main(){
                 FAN_SWEEP_TASK_PRIO,
                 NULL);
 
+    if (xTaskCreate(Pump_Sweep_Task, "pump_sweep_task",
+                    PUMP_SWEEP_TASK_STACK,
+                    NULL,
+                    PUMP_SWEEP_TASK_PRIO,
+                    NULL) != pdPASS) {
+        Error_Handler();
+    }
+
     if (xTaskCreate(ADR_LED_Task, "adr_led_task",
                     ADR_LED_TASK_STACK,
                     NULL,
