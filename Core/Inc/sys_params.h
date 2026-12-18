@@ -169,7 +169,7 @@ extern TaskHandle_t pdb_ctrl_task_handle;
 /* Timer Tasks */
 #define FAN_SWEEP_PERIOD_MS         10000U  /* One ramp; full up+down cycle is twice this. */
 #define PUMP_SWEEP_PERIOD_MS        FAN_SWEEP_PERIOD_MS
-#define PUMP_SWEEP_MIN_DUTY         13U
+#define PUMP_SWEEP_MIN_DUTY         20U
 #define PUMP_SWEEP_MAX_DUTY         90U
 #define LV_CHARGE_SETTLE_TIME       10000U
 

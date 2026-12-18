@@ -33,7 +33,7 @@
 #define DEFAULT_CH1_LAMP            1U
 
 #define DEFAULT_CH2_LIMIT           DEFAULT_LIMIT_CODE
-#define DEFAULT_CH2_DELAY           100U
+#define DEFAULT_CH2_DELAY           0U
 #define DEFAULT_CH2_CTRL            1U
 #define DEFAULT_CH2_LOG             1U
 #define DEFAULT_CH2_LAMP            0U

@@ -42,7 +42,9 @@ typedef enum {
 
 // estimating our batteries open circuit voltage at different states of charge
 #define BATTERY_SOC_COUNT 10U
-#define BATTERY_SOC_ESTIMATE {12800, 12900, 13000, 13100, 13130, 13170, 13200, 13250, 13300, 13500}
+#define BATTERY_AVG_SAMPLES 20U
+#define BATTERY_HYSTERESIS_MV 20  /* Total gap between rising and falling thresholds */
+#define BATTERY_SOC_ESTIMATE {12800, 13050, 13250, 13400, 13530, 13670, 13700, 13850, 14000, 14300}
 
 // Source resistance seen by the PDB, in milliohms (battery + wiring + contacts).
 #define BATTERY_IR_ESTIMATE 140
