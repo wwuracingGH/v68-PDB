@@ -139,8 +139,8 @@ void pump_wakeup(uint8_t percent) {
  * Fan_Sweep_Task
  *
  * Function:
- *      Test task. Ramps the fan 0 -> 100% then 100 -> 0% over FAN_SWEEP_PERIOD_MS
- *      (half up, half down), then repeats forever.
+ *      Test task. Ramps the fan 0 -> 100% then 100 -> 0%, then repeats forever.
+ *      Each ramp takes FAN_SWEEP_PERIOD_MS; the full cycle takes twice that.
  **********************************************************************************/
 void Fan_Sweep_Task(void *params) {
     (void)params;
@@ -154,6 +154,34 @@ void Fan_Sweep_Task(void *params) {
         }
         for (uint8_t d = 100U; d > 0U; d--) {       /* ramp down 100 -> 1 */
             pwm_set_duty_fan(d);
+            vTaskDelayUntil(&last, step);
+        }
+    }
+}
+
+/**********************************************************************************
+ * Pump_Sweep_Task
+ *
+ * Function:
+ *      Test task. Ramps the pump 13 -> 90% then 90 -> 13%, then repeats forever.
+
+ **********************************************************************************/
+void Pump_Sweep_Task(void *params) {
+    (void)params;
+    const TickType_t step = pdMS_TO_TICKS(PUMP_SWEEP_PERIOD_MS / 100U);
+    TickType_t last = xTaskGetTickCount();
+
+    for (;;) {
+        for (uint8_t d = 0U; d < 100U; d++) {
+            uint8_t duty = PUMP_SWEEP_MIN_DUTY
+                         + (PUMP_SWEEP_MAX_DUTY - PUMP_SWEEP_MIN_DUTY) * d / 100U;
+            pwm_set_duty_pump(duty);
+            vTaskDelayUntil(&last, step);
+        }
+        for (uint8_t d = 100U; d > 0U; d--) {
+            uint8_t duty = PUMP_SWEEP_MIN_DUTY
+                         + (PUMP_SWEEP_MAX_DUTY - PUMP_SWEEP_MIN_DUTY) * d / 100U;
+            pwm_set_duty_pump(duty);
             vTaskDelayUntil(&last, step);
         }
     }
