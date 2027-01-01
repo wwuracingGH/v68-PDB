@@ -36,7 +36,6 @@
 
 #define CUR_LOG_SAMPLE_MS   10U      /* loop period */
 #define CUR_LOG_DECIMATE    1     /* samples averaged per CAN send */
-#define CHARGE_CUR_SETTLE_MS 100U    /* ignore the bus current check this long after charging starts */
 
 /* Scan order: index = rank-1 = slot in adc_buf. Single source of truth for SQR + adc_read */
 static const uint8_t adc_rank[ADC_NUM_CH] = {
@@ -418,15 +417,6 @@ void Current_Log_Task(void *params) {
         for (uint32_t i = 0; i < PDB_NUM_CHANNELS; i++) sum[i] += snap[i];
         uint16_t BUS_CUR = adc_read(ADC_BUS_CUR);
 
-        /* LV charge current check: wait CHARGE_CUR_SETTLE_MS after charging starts, then every sample */
-        if (lv_charge_state != charging) {
-            settle = 0;
-        } else if (settle < CHARGE_CUR_SETTLE_MS) {
-            settle++;                       /* one loop = 1 ms */
-        } else if (BUS_CUR > DEFAULT_BUS_CUR_CHARGE_LIMIT_LOW || BUS_CUR < DEFAULT_BUS_CUR_CHARGE_LIMIT_HIGH) {
-            switch_lv_charge_state(idle);
-            adc2_awd_arm();
-        }
 
         /* If we are still summing then skip the rest */
         if (++n < CUR_LOG_DECIMATE) continue;

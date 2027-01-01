@@ -18,15 +18,19 @@
 #include "channel_control.h"
 #include "control.h"
 #include "flash.h"
+#include "flash_defaults.h"
 #include "adc_dma.h"
 #include "FreeRTOS.h"
 #include "task.h"
 
+/* ignore the bus current check this long after charging starts */
 volatile Charge_State_t lv_charge_state;
 TaskHandle_t lv_charge_task_handle;
 
+#define CHARGE_CUR_SETTLE_MS 100U
 uint16_t thresh_high;
 uint16_t thresh_low;
+
 
 /* State Machine for lv_charge */
 /* Called from LV_Charge_Task, Current_Log_Task and ADC2_IRQHandler */
@@ -54,6 +58,7 @@ void switch_lv_charge_state(Charge_State_t next_state) {
             PDB_state_change(PDB_STATE_IDLE, NULL_SHUTDOWN);
             adc2_awd_set(adc_read(ADC_BUS_VOLT)-20, thresh_high);	 /* set the thresh to the current Battery V -120mV */
             lv_charge_on();
+
             break;
     }
 }
@@ -69,11 +74,10 @@ void switch_lv_charge_state(Charge_State_t next_state) {
  *      Turn off lv charging
  **********************************************************************************/
 void lv_charge_init() {
-    thresh_high = pdb_settings.params.lv_thresh_high;
-    thresh_low  = pdb_settings.params.lv_thresh_low;
+    thresh_high = (uint16_t)LV_MV_TO_COUNTS(pdb_settings.params.lv_thresh_high);   /* mV -> ADC2 counts */
+    thresh_low  = (uint16_t)LV_MV_TO_COUNTS(pdb_settings.params.lv_thresh_low);
     // reset AWD and ADC2 maybe
 }
-
 void lv_charge_on() {
     PDB_CHANNEL_CTRL_REQ(PDB_CHARGE_CTRL, 1);
 }
@@ -81,17 +85,34 @@ void lv_charge_on() {
 void lv_charge_off() {
     PDB_CHANNEL_CTRL_REQ(PDB_CHARGE_CTRL, 0);
 }
-void LV_Charge_Settle_Task(void *params) {
-	/* want this task to be turned on when start charging, wait 100 ms then start checking
-	 * every 10 ms if the current is out of range, if the charging is turned of cancel wait and turn off task
-	 * and reset */
+
+/* Change default values to values stored  in ram */
+void lv_charge_settle(uint16_t settle_ms) {
+    vTaskDelay(pdMS_TO_TICKS(settle_ms));
+
+    while (lv_charge_state == charging) {
+        uint16_t BUS_CUR = adc_read(ADC_BUS_CUR);
+        if (BUS_CUR > DEFAULT_BUS_CUR_CHARGE_LIMIT_LOW) {
+            switch_lv_charge_state(idle);
+            adc2_awd_arm();
+
+            /*TODO: Say charged CAN but you actually cant tell ):*/
+        } else if (BUS_CUR < DEFAULT_BUS_CUR_CHARGE_LIMIT_HIGH) {
+            switch_lv_charge_state(idle);
+            adc2_awd_arm();
+            /*TODO: Say OVercurretn charge*/
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
 }
 /**********************************************************************************
  * LV_Charge_Task
  *
  * Function:
  *      Start at idle AWD set to [0,14]
- *      wait forever, wakes when Charge_Volt > 14V
+ *      wait forever, wakes when Charge_Volt > 14V            switch_lv_charge_state(idle);
+
+            adc2_awd_arm();
  *      start counting, if successfully within threshold 14-14.6V begin charging
  *      Set AWD to trigger if it breaks charging threshold, disable charging and
  *      start again.
@@ -127,6 +148,7 @@ void LV_Charge_Task(void *params) {
                     counting = 0;
                     switch_lv_charge_state(charging);
                     adc2_awd_arm();
+                    lv_charge_settle(CHARGE_CUR_SETTLE_MS); /* Wait for the current to rise */
                     continue;
                 } else {
                     counting = 0;

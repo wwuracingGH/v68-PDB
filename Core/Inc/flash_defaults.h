@@ -85,11 +85,11 @@
 #define DEFAULT_5V_LIMIT            RAIL_MA_TO_DAC_COUNTS(1000.0f, RAIL_TUNER_5V)   /* 542 */
 
 /************************ Default LV_Thresholds ***********************************/
-/* LV charge window 14.0-14.6 V, in ADC2 counts */
+/* LV charge window 14.0-14.6 V, in mV. lv_charge_init() converts to ADC2 counts */
 
 
-#define DEFAULT_LV_THRESH_HIGH      LV_MV_TO_COUNTS(14600UL)            /* 3623 */
-#define DEFAULT_LV_THRESH_LOW       LV_MV_TO_COUNTS(14000UL)            /* 3474 */
+#define DEFAULT_LV_THRESH_HIGH      14600U      /* mV */
+#define DEFAULT_LV_THRESH_LOW       14000U      /* mV */
 
 #define DEFAULT_BUS_CUR_CHARGE_LIMIT_LOW	BUS_MA_TO_COUNTS(-100) /* Nominal 0 */
 #define DEFAULT_BUS_CUR_CHARGE_LIMIT_HIGH	BUS_MA_TO_COUNTS(-2500) /*-2A*/
